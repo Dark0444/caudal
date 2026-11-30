@@ -1,4 +1,4 @@
-name: APK de Caudal
+name: APK de Pulso
 
 on:
   push:
@@ -88,26 +88,26 @@ jobs:
             echo "::error title=No se encontró el APK::Gradle terminó pero no dejó ningún .apk"
             exit 1
           fi
-          cp "$APK" Caudal.apk
-          echo "TAMANO=$(du -h Caudal.apk | cut -f1)" >> $GITHUB_ENV
-          echo "::notice title=APK listo::$(du -h Caudal.apk | cut -f1)"
+          cp "$APK" Pulso.apk
+          echo "TAMANO=$(du -h Pulso.apk | cut -f1)" >> $GITHUB_ENV
+          echo "::notice title=APK listo::$(du -h Pulso.apk | cut -f1)"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Caudal-apk
-          path: Caudal.apk
+          name: Pulso-apk
+          path: Pulso.apk
 
       - name: Publicar para descargar
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete apk-latest --cleanup-tag -y || true
-          gh release create apk-latest Caudal.apk \
-            --title "Caudal (última versión)" \
+          gh release create apk-latest Pulso.apk \
+            --title "Pulso (última versión)" \
             --notes "APK compilado automáticamente desde el commit ${GITHUB_SHA::7}. Tamaño: ${TAMANO}.
 
           Descárgalo e instálalo encima de la versión anterior: va firmado siempre con la misma llave, así que no hace falta desinstalar.
 
           La primera vez Android te pedirá permitir la instalación desde el navegador, y al abrir la app te pedirá el permiso de notificaciones. Acéptalo: es lo que hace que los avisos de obligaciones suenen con la app cerrada." \
             --latest
-          echo "::notice title=Descarga::https://github.com/${GITHUB_REPOSITORY}/releases/download/apk-latest/Caudal.apk"
+          echo "::notice title=Descarga::https://github.com/${GITHUB_REPOSITORY}/releases/download/apk-latest/Pulso.apk"
