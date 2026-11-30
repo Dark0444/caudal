@@ -106,9 +106,21 @@ ok(cOct.parcial === false, 'un mes cerrado se compara entero, no a medias');
 console.log('\n6. TARJETA\n');
 const t = P.estadoTarjeta();
 ok(Math.abs(t.limite - 4000) < 0.01, 'límite Q4,000', P.fmt(t.limite));
-ok(t.deuda >= 0, 'la deuda nunca es negativa', P.fmt(t.deuda));
-ok(Math.abs(t.deuda + t.disponible - t.limite) < 0.02 || t.deuda > t.limite,
-   'deuda + disponible = límite', `${P.fmt(t.deuda)} + ${P.fmt(t.disponible)}`);
+ok(t.estimado >= 0, 'lo usado nunca es negativo', P.fmt(t.estimado));
+ok(Math.abs(t.estimado + t.disponible - t.limite) < 0.02,
+   'usado + disponible = límite', `${P.fmt(t.estimado)} + ${P.fmt(t.disponible)} = ${P.fmt(t.limite)}`);
+ok(Math.abs(t.alDia + t.flotante - t.utilizado) < 0.02,
+   'saldo al día + flotante = crédito utilizado',
+   `${P.fmt(t.alDia)} + ${P.fmt(t.flotante)} = ${P.fmt(t.utilizado)}`);
+ok(t.alCorriente === true, 'con pago contado y mínimo en cero, está al día');
+ok(t.proxCorte === '2026-12-10', 'el próximo corte es el 10 de diciembre', t.proxCorte);
+/* Lo capturado después de la foto del banco se suma a lo usado */
+P.agregarMov({fecha:'2026-12-01', monto:250, comercio:'SUBWAY OBELISCO', cuentaId:'tc'});
+const t2 = P.estadoTarjeta();
+ok(Math.abs(t2.estimado - (t.utilizado + 250)) < 0.02,
+   'un cobro posterior sube lo usado', `${P.fmt(t.utilizado)} → ${P.fmt(t2.estimado)}`);
+ok(Math.abs(t2.disponible - (t.disponible - 250)) < 0.02,
+   'y baja el disponible', P.fmt(t2.disponible));
 ok(t.cuotas.length === 1 && t.cuotas[0].faltan === 5,
    'VisaCuotas La Curacao: faltan 5 de 6', `restante ${P.fmt(t.cuotas[0].restante)}`);
 ok(Math.abs(t.cuotas[0].restante - 3333.33) < 0.005, 'quedan exactamente Q3,333.33 en cuotas', P.fmt(t.cuotas[0].restante));

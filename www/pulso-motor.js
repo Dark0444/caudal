@@ -156,14 +156,23 @@ function porDefecto(){
     movs: [],
     tarjeta: {
       cuentaId:'tc',
-      limite: 4000,
       diaCorte: 10,
-      diaPago: 3,
-      /* Lo que el banco dijo en el último corte. Se escribe a
-         mano una vez al mes desde el estado de cuenta, y es la
-         única cifra que Pulso no deduce: así la deuda nunca se
-         va alejando por un consumo que no se capturó. */
-      corte: {fecha:'2026-11-10', saldo:666.67, minimo:200, pago:'2026-12-03'},
+      /* Lo que dice la app del banco, copiado tal cual. Es la
+         verdad; Pulso no la deduce. Sobre esa foto le suma lo que
+         capturó después, y al volver a copiarla el estimado se
+         reajusta solo: un cobro que no se capturó desaparece en la
+         siguiente actualización en vez de arrastrarse para siempre. */
+      banco: {
+        fecha:'2026-11-30',
+        limite: 4000,
+        alDia: 1113.07,        // lo que debe hoy
+        flotante: 94.00,       // consumos que el banco aún no aplica
+        utilizado: 1207.07,    // alDia + flotante: lo que ocupa el límite
+        disponible: 2792.93,
+        puntos: 977,
+        dispCuotas: 6333.34,   // línea de cuotas, aparte del límite
+      },
+      corte: {fecha:'2026-11-10', saldo:666.67, contado:0, minimo:0, pago:'2026-12-03'},
       cuotas: [
         {nombre:'La Curacao', monto:666.67, totalPlan:4000, pagadas:1, total:6, desde:'2026-11-09'},
       ],
@@ -282,6 +291,11 @@ function agregarMov(m){
     origen: m.origen || 'manual',
     huella: m.huella || '',
     nota: m.nota || '',
+    /* nuevo: entró solo y todavía no lo ha visto. dudoso: el lector
+       no estaba seguro del monto. Ninguno de los dos frena nada;
+       solo sirven para distinguirlos al hojear. */
+    nuevo: !!m.nuevo,
+    dudoso: !!m.dudoso,
   };
   if(mov.monto <= 0) return null;
   if(mov.huella && D.movs.some(x => x.huella === mov.huella)) return null;  // ya estaba
@@ -313,6 +327,13 @@ function borrarMov(mid){
 }
 
 const movsDe = m => D.movs.filter(x => mesDe(x.fecha) === m);
+const sinVer = () => D.movs.filter(x => x.nuevo);
+function marcarVistos(){
+  let n = 0;
+  D.movs.forEach(x => { if(x.nuevo){ delete x.nuevo; n++; } });
+  if(n) guardar();
+  return n;
+}
 const mesesConDatos = () => [...new Set(D.movs.map(x => mesDe(x.fecha)))].filter(Boolean).sort().reverse();
 
 /* ==========================================================
@@ -401,16 +422,21 @@ function comparar(m){
    ========================================================== */
 function estadoTarjeta(){
   const t = D.tarjeta;
-  const c = t.corte || {fecha:'', saldo:0, minimo:0, pago:''};
-  const desde = c.fecha || '';
+  const b = t.banco || {};
+  const c = t.corte || {};
+  const limite = num(b.limite) || 4000;
 
+  /* Desde que copió la foto del banco, lo capturado se suma. */
+  const desde = b.fecha || '';
   const post = D.movs.filter(m => m.cuentaId === t.cuentaId && m.fecha > desde);
   const consumos = post.filter(m => m.tipo === 'gasto').reduce((a,m) => a + m.monto, 0);
   const abonos   = post.filter(m => m.tipo === 'pago').reduce((a,m) => a + m.monto, 0);
 
-  const deuda = Math.max(0, num(c.saldo) + consumos - abonos);
-  const limite = num(t.limite);
-  const disponible = Math.max(0, limite - deuda);
+  const alDia      = num(b.alDia);
+  const flotante   = num(b.flotante);
+  const utilizado  = num(b.utilizado) || (alDia + flotante);
+  const estimado   = Math.max(0, utilizado + consumos - abonos);
+  const disponible = Math.max(0, limite - estimado);
 
   const cuotas = (t.cuotas || []).map(q => {
     const faltan = Math.max(0, num(q.total) - num(q.pagadas));
@@ -422,22 +448,39 @@ function estadoTarjeta(){
       : Math.max(0, Math.round((plan - num(q.monto) * num(q.pagadas)) * 100) / 100);
     return {...q, faltan, restante, listo: faltan === 0};
   });
-  const comprometido = cuotas.reduce((a,q) => a + q.restante, 0);
 
-  /* Días para el pago, contra la fecha que trae el estado. */
+  /* Lo que toca pagar es lo que diga el estado de cuenta, no una
+     suma propia: si el banco dice cero, está al día. */
+  const aPagar = num(c.contado);
+  const minimo = num(c.minimo);
   let diasParaPago = null;
   if(c.pago){
     const ms = new Date(c.pago + 'T12:00:00') - new Date(hoy() + 'T12:00:00');
     diasParaPago = Math.round(ms / 86400000);
   }
+  const alCorriente = aPagar <= 0.004 && minimo <= 0.004;
+
+  /* El próximo corte, para saber hasta cuándo "cabe" un gasto en
+     el mes siguiente de la tarjeta. */
+  let proxCorte = null;
+  const dc = num(t.diaCorte);
+  if(dc >= 1 && dc <= 31){
+    const h = hoy(), hoyDia = num(h.slice(8));
+    let m = mesDe(h);
+    if(hoyDia >= dc) m = mesMenos(m, -1);
+    proxCorte = `${m}-${String(Math.min(dc, diasDelMes(m))).padStart(2,'0')}`;
+  }
 
   return {
-    deuda, limite, disponible, usado: limite > 0 ? deuda / limite : 0,
-    saldoCorte: num(c.saldo), minimo: num(c.minimo),
-    fechaCorte: c.fecha, fechaPago: c.pago, diasParaPago,
-    consumosPost: consumos, abonosPost: abonos,
-    cuotas, comprometido,
-    movs: post,
+    limite, alDia, flotante, utilizado, estimado, disponible,
+    usado: limite > 0 ? estimado / limite : 0,
+    puntos: num(b.puntos), dispCuotas: num(b.dispCuotas),
+    actualizado: b.fecha || '',
+    saldoCorte: num(c.saldo), fechaCorte: c.fecha || '',
+    aPagar, minimo, fechaPago: c.pago || '', diasParaPago, alCorriente,
+    consumosPost: consumos, abonosPost: abonos, movs: post,
+    cuotas, comprometido: cuotas.reduce((a,q) => a + q.restante, 0),
+    proxCorte,
   };
 }
 
@@ -582,7 +625,7 @@ if(typeof window !== 'undefined'){
   window.Pulso = {
     get D(){ return D; },
     cargar, guardar, guardarYa, porDefecto,
-    agregarMov, editarMov, borrarMov, movsDe, mesesConDatos,
+    agregarMov, editarMov, borrarMov, movsDe, mesesConDatos, sinVer, marcarVistos,
     categorizar, aprenderRegla, limpiarComercio, claveComercio, contextoDe,
     resumenMes, comparar, estadoTarjeta, fijosPendientes,
     importarDeCaudal, leerCaudal, comprobar,

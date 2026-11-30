@@ -15,7 +15,7 @@
 <header class="cab">
   <div class="cab-fila">
     <h1 id="saludo">Pulso<small id="subSaludo">cargando…</small></h1>
-    <button class="redondo" id="btnPend" aria-label="Cobros por confirmar">🔔<span class="punto oculto" id="pendPunto">0</span></button>
+    <button class="redondo" id="btnPend" aria-label="Lo que entró solo">🔔<span class="punto oculto" id="pendPunto">0</span></button>
     <button class="redondo" id="btnAjustes" aria-label="Ajustes">⚙️</button>
   </div>
   <div class="meses" id="meses"></div>
@@ -79,7 +79,8 @@
   <div class="datos" id="tcDatos"></div>
   <div class="titulo"><h2>Cuotas</h2><button class="acc" id="btnCuotas">gestionar</button></div>
   <div id="tcCuotas"></div>
-  <div class="titulo"><h2>Desde el último corte</h2><button class="acc" id="btnCorte">actualizar corte</button></div>
+  <div class="titulo"><h2>Capturado por Pulso</h2><button class="acc" id="btnCorte">actualizar del banco</button></div>
+  <div class="sub" id="tcSello" style="margin:-4px 0 10px;font-size:11.5px;color:var(--texto-3)"></div>
   <div id="tcMovs"></div>
 </section>
 
@@ -132,8 +133,8 @@
 
 <div class="hoja" id="hPend">
   <div class="asa"></div>
-  <h3>Cobros por confirmar</h3>
-  <div class="sub">Los detectó el aviso del banco. Revísalos antes de que entren al registro.</div>
+  <h3 id="hPendTitulo">Nada nuevo</h3>
+  <div class="sub" id="hPendSub"></div>
   <div id="pendLista"></div>
 </div>
 
@@ -146,14 +147,26 @@
 
 <div class="hoja" id="hCorte">
   <div class="asa"></div>
-  <h3>Corte de la tarjeta</h3>
-  <div class="sub">Cópialo del estado de cuenta. Es la única cifra que Pulso no deduce, y por eso la deuda nunca se va alejando sola.</div>
+  <h3>Lo que dice tu banco</h3>
+  <div class="sub">Cópialo de la app de Promerica. Es la única cifra que Pulso no deduce: sobre esta foto le suma lo que capture después, y al volver a copiarla todo se reajusta solo.</div>
+
+  <div class="campo"><label>Saldo al día</label><input id="cAlDia" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
+  <div class="campo"><label>Movimientos flotantes</label><input id="cFlotante" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
+  <div class="campo"><label>Crédito disponible</label><input id="cDisponible" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
+  <div class="campo"><label>Límite de crédito</label><input id="cLimite" class="cif" type="text" inputmode="decimal" placeholder="4000.00"></div>
+
+  <div class="titulo" style="margin:22px 0 10px"><h2>Del estado de cuenta</h2></div>
   <div class="campo"><label>Fecha de corte</label><input id="cFecha" type="date"></div>
-  <div class="campo"><label>Saldo al corte</label><input id="cSaldo" class="cif" type="text" inputmode="decimal"></div>
-  <div class="campo"><label>Pago mínimo</label><input id="cMinimo" class="cif" type="text" inputmode="decimal"></div>
+  <div class="campo"><label>Saldo al corte</label><input id="cSaldo" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
+  <div class="campo"><label>Pago al contado</label><input id="cContado" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
+  <div class="campo"><label>Pago mínimo</label><input id="cMinimo" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
   <div class="campo"><label>Fecha límite de pago</label><input id="cPago" type="date"></div>
-  <div class="campo"><label>Límite de crédito</label><input id="cLimite" class="cif" type="text" inputmode="decimal"></div>
-  <button class="boton" id="cGuardar">Guardar corte</button>
+
+  <div class="titulo" style="margin:22px 0 10px"><h2>Extras</h2></div>
+  <div class="campo"><label>Puntos Promerica</label><input id="cPuntos" type="text" inputmode="numeric" placeholder="0"></div>
+  <div class="campo"><label>Disponible en cuotas Promerica</label><input id="cDispCuotas" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
+
+  <button class="boton" id="cGuardar">Guardar</button>
 </div>
 
 <div class="hoja" id="hCuotas">

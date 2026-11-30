@@ -31,19 +31,62 @@ function decir(txt, ms){
   avisoT = setTimeout(() => a.classList.remove('on'), ms || 2600);
 }
 
+/* ---------- Ir atrás ----------
+   El gesto de regresar del teléfono tiene que deshacer lo último:
+   cerrar la hoja abierta, o volver a la pestaña anterior. Sin esto
+   el gesto cierra la app entera, que es lo último que uno quiere
+   cuando solo iba a cerrar una hoja.
+
+   Se apoya en el historial del navegador, que es lo que Android
+   consulta al recibir el gesto: cada hoja y cada cambio de pestaña
+   mete un paso, y el gesto lo saca. */
+const pila = [];
+function apilar(paso){
+  pila.push(paso);
+  try{ history.pushState({pulso: pila.length}, ''); }catch(e){}
+}
+/* Deshace un paso sin tocar el historial: lo llama quien escucha
+   el gesto, que ya consumió la entrada. */
+function deshacer(){
+  const paso = pila.pop();
+  if(!paso) return false;
+  if(paso.tipo === 'hoja') cerrarHoja();
+  else if(paso.tipo === 'vista') mostrarVista(paso.de);
+  return true;
+}
+/* Y esto lo llaman los botones de la app: retrocede el historial,
+   que a su vez dispara el mismo camino. Así el gesto y el toque
+   hacen exactamente lo mismo y no se descuadran. */
+function atras(){
+  if(pila.length){ try{ history.back(); return; }catch(e){} }
+  deshacer();
+}
+window.addEventListener('popstate', () => { deshacer(); });
+
 /* ---------- Hojas ---------- */
 let hojaAbierta = null;
 function abrir(idHoja){
+  const yaHabia = !!hojaAbierta;
   if(hojaAbierta) $(hojaAbierta).classList.remove('on');
   hojaAbierta = idHoja;
   $(idHoja).classList.add('on');
   $('velo').classList.add('on');
   $(idHoja).scrollTop = 0;
+  /* Si ya había una hoja, se reemplaza y no se apila otro paso:
+     el gesto debe cerrar, no ir saltando entre hojas. */
+  if(!yaHabia) apilar({tipo:'hoja'});
 }
-function cerrar(){
+function cerrarHoja(){
   if(hojaAbierta) $(hojaAbierta).classList.remove('on');
   hojaAbierta = null;
   $('velo').classList.remove('on');
+}
+/* cerrar() es lo que usa la app; pasa por el historial para que el
+   gesto no quede con un paso de más. */
+function cerrar(){
+  if(!hojaAbierta) return;
+  const i = pila.map(x => x.tipo).lastIndexOf('hoja');
+  if(i >= 0){ atras(); } else cerrarHoja();
 }
 $('velo').onclick = cerrar;
 
@@ -57,9 +100,9 @@ function pintarCabecera(){
   $('saludo').childNodes[0].nodeValue = saludo;
   $('subSaludo').textContent = `${P.fechaLarga(P.hoy())} · ${P.nombreMes(P.mesHoy())}`;
 
-  const pend = (P.D.pend || []).length;
-  $('pendPunto').textContent = pend > 9 ? '9+' : pend;
-  $('pendPunto').classList.toggle('oculto', pend === 0);
+  const n = P.sinVer().length;
+  $('pendPunto').textContent = n > 9 ? '9+' : n;
+  $('pendPunto').classList.toggle('oculto', n === 0);
 }
 
 function pintarMeses(){
@@ -377,28 +420,39 @@ $('movsLista').onclick = e => {
    ========================================================== */
 function pintarTarjeta(){
   const t = P.estadoTarjeta();
-  $('tcDeuda').textContent = P.fmt(t.deuda);
+  $('tcDeuda').textContent = P.fmt(t.estimado);
 
   const pie = [];
-  if(t.diasParaPago !== null){
+  if(t.alCorriente){
+    pie.push(`<span class="delta baja">al día</span>`);
+    pie.push(`<span>nada que pagar${t.proxCorte ? ' · corta el ' + P.fechaLarga(t.proxCorte) : ''}</span>`);
+  }else{
     const d = t.diasParaPago;
-    const urgente = d <= 5;
-    pie.push(`<span class="delta ${urgente ? 'sube' : ''}">${
+    pie.push(`<span class="delta ${d !== null && d <= 5 ? 'sube' : ''}">${
+      d === null ? 'sin fecha' :
       d < 0 ? 'se pasó por ' + (-d) + ' días' :
       d === 0 ? 'se paga hoy' :
       d === 1 ? 'se paga mañana' : 'faltan ' + d + ' días'}</span>`);
+    pie.push(`<span>paga ${P.fmt(t.aPagar)}${t.minimo > 0 ? ' · mínimo ' + P.fmt(t.minimo) : ''}</span>`);
   }
-  pie.push(`<span>de Q ${t.limite.toLocaleString('es-GT')} de límite</span>`);
   $('tcPie').innerHTML = pie.join('');
 
   const d = [
-    ['Disponible', P.fmt(t.disponible), `${((1 - t.usado) * 100).toFixed(0)}% libre`],
-    ['Pago mínimo', P.fmt(t.minimo), t.fechaPago ? 'antes del ' + P.fechaLarga(t.fechaPago) : ''],
+    ['Disponible', P.fmt(t.disponible), `${((1 - t.usado) * 100).toFixed(0)}% de ${P.fmt0(t.limite)}`],
+    ['Crédito usado', P.fmt(t.estimado), t.flotante > 0 ? `incluye ${P.fmt(t.flotante)} flotante` : 'del límite'],
     ['Saldo al corte', P.fmt(t.saldoCorte), t.fechaCorte ? P.fechaLarga(t.fechaCorte) : 'sin corte'],
-    ['Desde el corte', P.fmt(t.consumosPost), t.abonosPost > 0 ? 'y abonaste ' + P.fmt(t.abonosPost) : 'en consumos'],
+    ['A pagar', P.fmt(t.aPagar), t.alCorriente ? 'estás al día' : (t.fechaPago ? 'antes del ' + P.fechaLarga(t.fechaPago) : '')],
   ];
+  if(t.consumosPost > 0 || t.abonosPost > 0)
+    d.push(['Capturado después', P.fmt(t.consumosPost),
+            t.abonosPost > 0 ? 'y abonaste ' + P.fmt(t.abonosPost) : 'aún no está en el banco']);
+  if(t.puntos > 0) d.push(['Puntos Promerica', t.puntos.toLocaleString('es-GT'), 'acumulados']);
+  if(t.dispCuotas > 0) d.push(['Línea de cuotas', P.fmt(t.dispCuotas), 'aparte del límite']);
   $('tcDatos').innerHTML = d.map(([k, v, s]) =>
     `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${s}</div></div>`).join('');
+
+  $('tcSello').textContent = t.actualizado
+    ? 'Según tu banco el ' + P.fechaLarga(t.actualizado) : 'sin datos del banco';
 
   if(!t.cuotas.length){
     $('tcCuotas').innerHTML = `<div class="vacio">Sin cuotas activas.</div>`;
@@ -416,11 +470,9 @@ function pintarTarjeta(){
     }).join('');
   }
 
-  if(!t.movs.length){
-    $('tcMovs').innerHTML = `<div class="vacio">Nada desde el corte del ${t.fechaCorte ? P.fechaLarga(t.fechaCorte) : '—'}.</div>`;
-  }else{
-    $('tcMovs').innerHTML = t.movs.slice().reverse().map(fila).join('');
-  }
+  $('tcMovs').innerHTML = t.movs.length
+    ? t.movs.slice().reverse().map(fila).join('')
+    : `<div class="vacio">Nada capturado desde que actualizaste los datos del banco.</div>`;
 }
 $('tcMovs').onclick = e => {
   const b = e.target.closest('[data-mov]'); if(b) abrirMov(b.dataset.mov);
@@ -592,126 +644,73 @@ $('mBorrar').onclick = () => {
    7.05— ensucia el registro, y eso es peor que no capturarlo.
    ========================================================== */
 function abrirPend(){
-  const p = P.D.pend || [];
+  const nuevos = P.sinVer().sort((a,b) => a.fecha < b.fecha ? 1 : -1);
   const sinPermiso = (accesoLector === false) ? `<div style="padding:13px;border-radius:var(--r-m);background:${tenue('var(--gasto)',16)};border:1px solid ${tenue('var(--gasto)',34)};font-size:12.5px;line-height:1.5;margin-bottom:16px">
       <b style="color:var(--gasto)">Pulso no puede leer tus notificaciones.</b><br>
       Sin ese permiso no va a capturar ningún cobro. Está en Ajustes del teléfono → Notificaciones → Acceso a notificaciones → Pulso.
       <button class="boton fantasma" id="pedirAcceso" style="margin-top:11px">Abrir ajustes del teléfono</button>
     </div>` : '';
-  if(!p.length){
-    $('pendLista').innerHTML = sinPermiso + `<div class="vacio"><b>Nada pendiente</b>Cuando llegue un aviso del banco, aparecerá aquí para que lo confirmes.</div>`;
-  }else{
-    $('pendLista').innerHTML = sinPermiso + p.map((x, i) => {
-      const auto = P.categorizar(x.comercio || '', x.fecha || P.hoy());
-      const c = P.CATS[auto.cat];
-      const dudoso = x.confianza === 'revisar';
-      return `<div style="padding:13px 0;border-bottom:1px solid var(--linea)">
-        <div style="display:flex;align-items:center;gap:11px">
-          <span class="cat-ico" style="background:${tenue(c.c)};color:${c.c};width:34px;height:34px">${c.g}</span>
-          <div style="flex:1;min-width:0">
-            <b style="display:block;font-size:14px">${esc(P.limpiarComercio(x.comercio || 'Sin comercio'))}</b>
-            <span style="font-size:11.5px;color:var(--texto-3)">${c.n} · ${esc(x.fecha || '')}${
-              x.tarjeta ? ' · ••' + esc(x.tarjeta) : ''}</span>
-          </div>
-          <b class="cif" style="font-size:16px">${P.fmt(x.monto)}</b>
-        </div>
-        ${dudoso ? `<div style="font-size:11.5px;color:var(--gasto);margin-top:7px">No estoy seguro del monto. Revísalo contra el aviso antes de confirmar.</div>` : ''}
-        <div class="botonera" style="margin-top:10px">
-          <button class="boton" data-pc="${i}" style="margin:0">Confirmar</button>
-          <button class="boton fantasma" data-pe="${i}" style="margin:0">Editar</button>
-          <button class="boton fantasma" data-px="${i}" style="margin:0;flex:0 0 auto;padding-left:16px;padding-right:16px">✕</button>
-        </div>
-      </div>`;
-    }).join('');
-  }
+
+  $('hPendTitulo').textContent = nuevos.length
+    ? (nuevos.length === 1 ? 'Entró 1 cobro' : `Entraron ${nuevos.length} cobros`)
+    : 'Nada nuevo';
+  $('hPendSub').textContent = nuevos.length
+    ? 'Ya están guardados. Toca uno si hay que corregirlo.'
+    : 'Los cobros que avise el banco entran solos y aparecen aquí.';
+
+  $('pendLista').innerHTML = sinPermiso + (nuevos.length
+    ? nuevos.map(fila).join('') +
+      `<button class="boton fantasma" id="pendVistos" style="margin-top:16px">Listo, ya los vi</button>`
+    : `<div class="vacio"><b>Al día</b>No hay cobros nuevos desde la última vez.</div>`);
+
   const pa = $('pedirAcceso');
   if(pa) pa.onclick = () => {
     const N = nativo();
     if(N && N.abrirAjustesAcceso){ try{ N.abrirAjustesAcceso(); decir('Actívalo ahí y vuelve'); }catch(e){} }
     else decir('Ábrelo desde los ajustes del teléfono');
   };
+  const pv = $('pendVistos');
+  if(pv) pv.onclick = () => { P.marcarVistos(); P.guardarYa(); cerrar(); pintarTodo(); vibrar(8); };
   abrir('hPend');
 }
 $('pendLista').onclick = e => {
-  const c = e.target.closest('[data-pc]'), ed = e.target.closest('[data-pe]'), x = e.target.closest('[data-px]');
-  if(c){ confirmarPend(Number(c.dataset.pc)); }
-  else if(ed){ editarPend(Number(ed.dataset.pe)); }
-  else if(x){
-    const i = Number(x.dataset.px), q = P.D.pend[i];
-    if(q && q.id) soltarEnTelefono([q.id]);
-    P.D.pend.splice(i, 1); P.guardarYa();
-    if(P.D.pend.length) abrirPend(); else cerrar();
-    pintarCabecera(); vibrar(8);
-  }
+  const b = e.target.closest('[data-mov]');
+  if(b) abrirMov(b.dataset.mov);
 };
-function confirmarPend(i){
-  const x = (P.D.pend || [])[i];
-  if(!x) return;
-  const r = P.agregarMov({
-    monto: x.monto, comercio: x.comercio, fecha: x.fecha || P.hoy(), hora: x.hora || '',
-    cuentaId: cuentaDeAviso(x), tipo: x.tipo === 'pago' ? 'pago' : 'gasto',
-    origen: 'aviso', huella: x.huella || '',
-  });
-  if(x.id) soltarEnTelefono([x.id]);
-  P.D.pend.splice(i, 1);
-  P.guardarYa();
-  /* Si era el último, la hoja ya no tiene nada que mostrar: dejarla
-     abierta con un "nada pendiente" obliga a cerrarla a mano. */
-  if(P.D.pend.length) abrirPend(); else cerrar();
-  pintarTodo();
-  decir(r ? 'Registrado' : 'Ese cobro ya estaba registrado');
-  vibrar(10);
-}
-function editarPend(i){
-  const x = (P.D.pend || [])[i];
-  if(!x) return;
-  if(x.id) soltarEnTelefono([x.id]);
-  P.D.pend.splice(i, 1); P.guardarYa();
-  cerrar();
-  setTimeout(() => {
-    abrirMov(null);
-    $('mMonto').value = Number(x.monto).toFixed(2);
-    $('mComercio').value = P.limpiarComercio(x.comercio || '');
-    $('mFecha').value = x.fecha || P.hoy();
-    borrador.fecha = $('mFecha').value;
-    borrador.cuentaId = cuentaDeAviso(x);
-    borrador.tipo = x.tipo === 'pago' ? 'pago' : 'gasto';
-    pintarOpcionesMov();
-  }, 300);
-  pintarCabecera();
-}
-/* El aviso trae los últimos cuatro dígitos; con eso se sabe si
-   fue la tarjeta o una cuenta. */
-function cuentaDeAviso(x){
-  if(x.tarjeta){
-    const c = P.D.cuentas.find(c => c.ult && c.ult === String(x.tarjeta));
-    if(c) return c.id;
-  }
-  if(x.cuentaId && P.D.cuentas.some(c => c.id === x.cuentaId)) return x.cuentaId;
-  return P.D.cuentas[0].id;
-}
 $('btnPend').onclick = abrirPend;
 
 /* ==========================================================
    HOJA: TARJETA — corte y cuotas
    ========================================================== */
 $('btnCorte').onclick = () => {
-  const t = P.D.tarjeta;
-  $('cFecha').value = (t.corte || {}).fecha || '';
-  $('cSaldo').value = Number((t.corte || {}).saldo || 0).toFixed(2);
-  $('cMinimo').value = Number((t.corte || {}).minimo || 0).toFixed(2);
-  $('cPago').value = (t.corte || {}).pago || '';
-  $('cLimite').value = Number(t.limite || 0).toFixed(2);
+  const t = P.D.tarjeta, b = t.banco || {}, c = t.corte || {};
+  const v = (id, x) => { const e = $(id); if(e) e.value = (x === undefined || x === null || x === '') ? '' : x; };
+  v('cFecha', c.fecha); v('cSaldo', Number(c.saldo || 0).toFixed(2));
+  v('cContado', Number(c.contado || 0).toFixed(2));
+  v('cMinimo', Number(c.minimo || 0).toFixed(2)); v('cPago', c.pago);
+  v('cAlDia', Number(b.alDia || 0).toFixed(2));
+  v('cFlotante', Number(b.flotante || 0).toFixed(2));
+  v('cDisponible', Number(b.disponible || 0).toFixed(2));
+  v('cLimite', Number(b.limite || 4000).toFixed(2));
+  v('cPuntos', b.puntos || 0);
+  v('cDispCuotas', Number(b.dispCuotas || 0).toFixed(2));
   abrir('hCorte');
 };
 $('cGuardar').onclick = () => {
-  const n = v => parseFloat(String(v).replace(/[^\d.,-]/g, '').replace(',', '.')) || 0;
-  P.D.tarjeta.corte = {
-    fecha: $('cFecha').value || '', saldo: n($('cSaldo').value),
-    minimo: n($('cMinimo').value), pago: $('cPago').value || '',
+  const n = id => { const e = $(id); return e ? (parseFloat(String(e.value).replace(/[^\d.,-]/g,'').replace(',','.')) || 0) : 0; };
+  const v = id => { const e = $(id); return e ? e.value : ''; };
+  const alDia = n('cAlDia'), flot = n('cFlotante');
+  P.D.tarjeta.banco = {
+    fecha: P.hoy(), limite: n('cLimite') || 4000,
+    alDia, flotante: flot, utilizado: alDia + flot,
+    disponible: n('cDisponible') || Math.max(0, (n('cLimite') || 4000) - (alDia + flot)),
+    puntos: n('cPuntos'), dispCuotas: n('cDispCuotas'),
   };
-  P.D.tarjeta.limite = n($('cLimite').value) || P.D.tarjeta.limite;
-  P.guardarYa(); cerrar(); pintarTodo(); decir('Corte actualizado'); vibrar(10);
+  P.D.tarjeta.corte = {
+    fecha: v('cFecha'), saldo: n('cSaldo'), contado: n('cContado'),
+    minimo: n('cMinimo'), pago: v('cPago'),
+  };
+  P.guardarYa(); cerrar(); pintarTodo(); decir('Datos del banco actualizados'); vibrar(10);
 };
 
 $('btnCuotas').onclick = abrirCuotas;
@@ -888,18 +887,51 @@ async function recogerPendientes(silencioso){
   const lista = (r && r.cola) || [];
   if(!lista.length) return;
 
-  const yaHay = new Set([...(P.D.pend || []).map(x => x.huella),
-                         ...P.D.movs.map(m => m.huella)].filter(Boolean));
+  /* Entran directo, sin preguntar. En Caudal había que confirmar
+     cada cobro porque un monto mal leído descuadraba los saldos y
+     el error se propagaba a todo lo calculado encima. Pulso no
+     tiene saldos: un cobro mal leído es una fila que se edita o se
+     borra, y nada más. El paso de confirmar solo era fricción, y
+     la fricción es exactamente por lo que dejó de usar la otra. */
+  const resueltos = [];
   let nuevos = 0;
   lista.forEach(x => {
-    if(x.huella && yaHay.has(x.huella)) return;
-    yaHay.add(x.huella);
-    P.D.pend.push(x); nuevos++;
+    const m = P.agregarMov({
+      monto: x.monto, comercio: x.comercio, fecha: x.fecha || P.hoy(), hora: x.hora || '',
+      cuentaId: cuentaDeAviso(x), tipo: x.tipo === 'pago' ? 'pago' : 'gasto',
+      origen: 'aviso', huella: x.huella || '',
+      /* Los que el lector no leyó con seguridad quedan marcados para
+         que se distingan al hojear, pero entran igual. */
+      dudoso: x.confianza === 'revisar',
+      nuevo: true,
+    });
+    if(m) nuevos++;
+    if(x.id) resueltos.push(x.id);          // aunque fuera repetido: ya está resuelto
   });
+
+  if(resueltos.length) soltarEnTelefono(resueltos);
   if(nuevos){
-    P.guardarYa(); pintarCabecera();
-    if(!silencioso) decir(`${nuevos} ${nuevos === 1 ? 'cobro nuevo' : 'cobros nuevos'} por confirmar`);
+    P.guardarYa(); pintarTodo();
+    if(!silencioso) decir(`${nuevos} ${nuevos === 1 ? 'cobro nuevo' : 'cobros nuevos'} registrados`);
   }
+}
+
+/* A qué cuenta va un cobro capturado. El aviso trae los últimos
+   cuatro dígitos; con eso basta. Y como solo tiene una tarjeta,
+   cualquier cobro que venga con terminación de tarjeta es de esa:
+   sin esa regla, un aviso con otros dígitos caía en la primera
+   cuenta de la lista, que es una cuenta de banco. */
+function cuentaDeAviso(x){
+  const tarjetas = P.D.cuentas.filter(c => c.tipo === 'tarjeta');
+  if(x.tarjeta){
+    const porDigitos = P.D.cuentas.find(c => c.ult && c.ult === String(x.tarjeta));
+    if(porDigitos) return porDigitos.id;
+    if(tarjetas.length === 1) return tarjetas[0].id;
+  }
+  /* "Pago recibido" en la tarjeta también es de la tarjeta. */
+  if(x.tipo === 'pago' && tarjetas.length === 1) return tarjetas[0].id;
+  if(x.cuentaId && P.D.cuentas.some(c => c.id === x.cuentaId)) return x.cuentaId;
+  return P.D.cuentas[0].id;
 }
 
 /* Avisarle al teléfono qué cobros ya se resolvieron, para que los
@@ -915,6 +947,10 @@ async function soltarEnTelefono(ids){
    NAVEGACIÓN Y ARRANQUE
    ========================================================== */
 function irA(v){
+  if(v !== vistaSel) apilar({tipo:'vista', de: vistaSel});
+  mostrarVista(v);
+}
+function mostrarVista(v){
   vistaSel = v;
   ['mes','movs','tarjeta','stats'].forEach(x => $('v-' + x).classList.toggle('on', x === v));
   /* La tarjeta no se mira por meses: lleva su propio corte. Dejar
@@ -945,6 +981,26 @@ function pintarTodo(){
 
 function arrancar(){
   P.cargar();
+
+  /* Un primer estado propio: sin esto, el primer gesto de regresar
+     saldría del historial y cerraría la app. */
+  try{ history.replaceState({pulso:0}, ''); }catch(e){}
+
+  /* Android manda el gesto por aquí. Al registrar este oyente,
+     Capacitor deja de hacer lo suyo, así que hay que atender los
+     dos casos: deshacer un paso, o si no queda ninguno, mandar la
+     app al fondo en vez de cerrarla —que es lo que espera uno al
+     gesticular hacia atrás en la pantalla principal. */
+  const APP = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
+  if(APP && APP.addListener){
+    try{
+      APP.addListener('backButton', () => {
+        if(pila.length){ atras(); return; }
+        if(APP.minimizeApp) APP.minimizeApp();
+        else if(APP.exitApp) APP.exitApp();
+      });
+    }catch(e){}
+  }
 
   /* Primera vez: si hay datos de Caudal en este teléfono, se
      traen solos los gastos y pagos. Así la app abre con
