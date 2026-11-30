@@ -1,4 +1,4 @@
-/* Service worker de Nébula Finanzas.
+/* Service worker de Pulso.
    Objetivos:
    1) Permitir instalar la app (Agregar a pantalla de inicio) y que funcione sin conexión.
    2) Ser el requisito que necesita Android/Chrome para mostrar notificaciones del sistema
@@ -6,8 +6,9 @@
    No hay servidor ni "push" real: todas las notificaciones las decide y muestra la propia
    app (o este worker, cuando la app está cerrada, ver mensaje "programar-recordatorio" abajo).
 */
-const CACHE = 'caudal-shell-v1';
+const CACHE = 'pulso-shell-v1';
 const APP_SHELL = ['./', './index.html', './manifest.json',
+  './pulso-base.css', './pulso-motor.js', './pulso-app.js', './icono.svg',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', evt=>{
@@ -57,7 +58,7 @@ self.addEventListener('notificationclick', evt=>{
 // cuando la app está instalada. Si el navegador no lo soporta, la app revisa igual
 // cada vez que la abres.
 self.addEventListener('periodicsync', evt=>{
-  if(evt.tag==='caudal-revision') evt.waitUntil(revisarDesdeWorker());
+  if(evt.tag==='pulso-revision') evt.waitUntil(revisarDesdeWorker());
 });
 
 async function revisarDesdeWorker(){

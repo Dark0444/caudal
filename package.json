@@ -1,7 +1,7 @@
 {
-  "name": "caudal",
-  "version": "1.0.0",
-  "description": "Caudal — control de finanzas personales (app Android)",
+  "name": "pulso",
+  "version": "2.0.0",
+  "description": "Pulso: el registro de lo que gastas",
   "private": true,
   "scripts": {
     "vendor": "node scripts/vendor.js",
@@ -23,8 +23,8 @@
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
     "@capacitor/cli": "^6.2.0",
+    "@fontsource/archivo": "^5.1.0",
     "@fontsource/manrope": "^5.1.0",
-    "@fontsource/space-grotesk": "^5.1.0",
     "xlsx": "^0.18.5"
   }
 }

@@ -1,0 +1,345 @@
+/* ==========================================================
+   PULSO — sistema visual
+   ----------------------------------------------------------
+   Pulso no administra dinero: lo observa. No hay saldos que
+   cuadrar, no hay "disponible", no hay metas. Solo lo que de
+   verdad pasó. Por eso la pantalla se parece más a un monitor
+   que a un panel de control: una línea que late con el mes y
+   cifras alineadas en columna debajo.
+
+   Tres ideas que mandan sobre el diseño:
+   · El mes es la unidad. Todo se compara contra el mes pasado.
+   · Lunes y viernes son días de oficina y cuestan más. El
+     trazo los marca, porque ese patrón es suyo y es real.
+   · Nada se escribe a mano si el banco ya lo avisó.
+   ========================================================== */
+
+:root{
+  /* Carbón neutro tibio. Caudal era azul marino frío; esto no
+     debe recordarlo ni de lejos. */
+  --fondo:#0E0E11;
+  --sup:#17171B;
+  --sup-2:#1F1F25;
+  --linea:rgba(255,255,255,.085);
+  --linea-2:rgba(255,255,255,.16);
+
+  --texto:#F4F3F1;
+  --texto-2:rgba(244,243,241,.62);
+  --texto-3:rgba(244,243,241,.36);
+
+  /* Ámbar: el color del dinero que se mueve. Es la señal, y
+     se usa poco para que signifique algo cuando aparece. */
+  --senal:#F5C451;
+  --gasto:#FF7A6B;
+  --pago:#6FD6A8;
+  --trabajo:#7FB3FF;
+
+  --r-g:20px;   /* bloques grandes */
+  --r-m:13px;   /* controles */
+  --r-p:9px;    /* marcas */
+  --r-pill:999px;
+
+  --salto:cubic-bezier(.22,1,.36,1);
+  --lado:18px;                       /* margen lateral único */
+  --tope:env(safe-area-inset-top,0px);
+  --piso:env(safe-area-inset-bottom,0px);
+}
+
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--fondo)}
+body{
+  background:var(--fondo);
+  color:var(--texto);
+  font-family:Archivo,Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:15px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  overscroll-behavior-y:none;
+  padding-bottom:calc(84px + var(--piso));
+}
+button,input,select,textarea{font:inherit;color:inherit;background:none;border:0}
+button{cursor:pointer}
+input,select,textarea{outline:none}
+a{color:var(--senal)}
+
+/* Toda cifra de dinero vive aquí. Tabulares para que dos
+   renglones se comparen sin leerlos. */
+.cif{
+  font-variant-numeric:tabular-nums;
+  font-feature-settings:"tnum" 1;
+  letter-spacing:-.02em;
+}
+
+.oculto{display:none !important}
+.env{padding-left:var(--lado);padding-right:var(--lado)}
+
+/* ---------- Cabecera ---------- */
+.cab{
+  position:sticky;top:0;z-index:30;
+  padding:calc(var(--tope) + 12px) var(--lado) 0;
+  background:var(--fondo);
+}
+.cab-fila{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.cab-fila h1{font-size:19px;font-weight:600;letter-spacing:-.025em;flex:1}
+.cab-fila h1 small{display:block;font-size:11.5px;font-weight:500;color:var(--texto-3);
+  letter-spacing:0;margin-top:1px}
+.redondo{
+  width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
+  background:var(--sup);border:1px solid var(--linea);font-size:15px;position:relative;
+  flex:none;transition:background .18s;
+}
+.redondo:active{background:var(--sup-2)}
+.redondo .punto{
+  position:absolute;top:-2px;right:-2px;min-width:17px;height:17px;padding:0 4px;
+  border-radius:var(--r-pill);background:var(--gasto);color:#1A0B0A;
+  font-size:10px;font-weight:700;display:grid;place-items:center;
+  border:2px solid var(--fondo);
+}
+
+/* Meses: una tira, no botones. */
+.meses{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding-bottom:12px}
+.meses::-webkit-scrollbar{display:none}
+.mes-chip{
+  flex:none;padding:7px 14px;border-radius:var(--r-pill);
+  background:var(--sup);border:1px solid var(--linea);
+  font-size:13px;font-weight:600;color:var(--texto-2);white-space:nowrap;
+  transition:background .18s,color .18s,border-color .18s;
+}
+.mes-chip.on{background:var(--texto);color:var(--fondo);border-color:var(--texto)}
+
+/* ---------- Vistas ---------- */
+.vista{display:none;padding:0 var(--lado)}
+.vista.on{display:block;animation:entra .3s var(--salto) both}
+@keyframes entra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* ---------- La cifra del mes ---------- */
+.cabeza{padding:6px 0 4px}
+.cabeza .rotulo{font-size:12px;font-weight:600;color:var(--texto-2);margin-bottom:4px}
+.cabeza .monto{
+  font-size:clamp(38px,12vw,54px);font-weight:600;line-height:1;
+  letter-spacing:-.045em;
+}
+.cabeza .pie{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px;
+  font-size:12.5px;color:var(--texto-2)}
+.delta{
+  display:inline-flex;align-items:center;gap:4px;padding:3px 9px;
+  border-radius:var(--r-pill);font-size:12px;font-weight:600;
+  background:var(--sup);border:1px solid var(--linea);
+}
+.delta.sube{color:var(--gasto)}
+.delta.baja{color:var(--pago)}
+
+/* ---------- La línea de pulso ----------
+   Un trazo por día del mes. Los días sin gasto son línea
+   plana; los días con gasto, una deflexión. Así el mes se lee
+   de un vistazo como un latido, y los lunes y viernes —los de
+   oficina— se notan solos. */
+.pulso{margin:14px 0 2px;position:relative}
+.pulso svg{display:block;width:100%;height:92px;overflow:visible}
+.pulso .base{stroke:var(--linea-2);stroke-width:1;fill:none}
+.pulso .trazo{
+  stroke:var(--senal);stroke-width:1.9;fill:none;
+  stroke-linejoin:round;stroke-linecap:round;
+  filter:none;
+}
+.pulso .relleno{fill:url(#degPulso);opacity:.16}
+.pulso .hoy-linea{stroke:var(--texto);stroke-width:1;stroke-dasharray:2 3;opacity:.5}
+.pulso .oficina{fill:var(--trabajo);opacity:.17}
+.pulso .punta{fill:var(--senal)}
+.pulso-pie{
+  display:flex;justify-content:space-between;align-items:baseline;
+  font-size:10.5px;color:var(--texto-3);margin-top:5px;
+}
+.pulso-leyenda{display:flex;gap:13px;font-size:10.5px;color:var(--texto-3);margin-top:8px}
+.pulso-leyenda span{display:inline-flex;align-items:center;gap:5px}
+.pulso-leyenda i{width:7px;height:7px;border-radius:2px;display:block}
+.pulso-sel{
+  margin-top:9px;font-size:12px;color:var(--texto-2);min-height:17px;line-height:1.45;
+}
+.pulso-sel b{color:var(--texto);font-weight:600}
+
+/* ---------- Secciones ---------- */
+.titulo{
+  display:flex;align-items:baseline;gap:10px;
+  margin:26px 0 11px;
+}
+.titulo h2{font-size:13px;font-weight:700;letter-spacing:-.01em;flex:1}
+.titulo .acc{font-size:12px;color:var(--senal);font-weight:600}
+
+/* ---------- Barras de categoría ---------- */
+.cats{display:flex;flex-direction:column}
+.cat-fila{
+  display:grid;grid-template-columns:26px 1fr auto;align-items:center;gap:11px;
+  padding:9px 0;border-bottom:1px solid var(--linea);
+  width:100%;text-align:left;
+}
+.cat-fila:last-child{border-bottom:0}
+.cat-ico{
+  width:26px;height:26px;border-radius:var(--r-p);display:grid;place-items:center;
+  font-size:13px;flex:none;
+}
+/* Sin glifo, la marca es puro color: un cuadrito que identifica
+   la fila sin meter un emoji que no aporta nada. */
+.cat-ico:empty{width:9px;height:9px;border-radius:3px;background:currentColor !important}
+.cat-fila:has(> .cat-ico:empty){grid-template-columns:9px 1fr auto}
+.cat-cuerpo{min-width:0}
+.cat-cuerpo .n{font-size:13.5px;font-weight:600;display:flex;align-items:baseline;gap:7px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-cuerpo .n em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cat-cuerpo .n em{font-style:normal;font-size:11px;color:var(--texto-3);font-weight:500}
+.cat-barra{height:3px;border-radius:2px;background:var(--linea);margin-top:6px;overflow:hidden}
+.cat-barra i{display:block;height:100%;border-radius:2px;transition:width .6s var(--salto)}
+.cat-monto{font-size:13.5px;font-weight:600;text-align:right}
+.cat-monto em{display:block;font-style:normal;font-size:10.5px;color:var(--texto-3);
+  font-weight:500;margin-top:1px}
+
+/* ---------- Tarjetas de dato ---------- */
+.datos{display:grid;grid-template-columns:1fr 1fr;gap:0;border-top:1px solid var(--linea)}
+.dato{padding:13px 0 12px;border-bottom:1px solid var(--linea)}
+.dato:nth-child(odd){border-right:1px solid var(--linea);padding-right:14px}
+.dato:nth-child(even){padding-left:15px}
+.dato .k{font-size:11px;color:var(--texto-2);font-weight:600}
+.dato .v{font-size:19px;font-weight:600;margin-top:3px;letter-spacing:-.03em}
+.dato .s{font-size:10.5px;color:var(--texto-3);margin-top:2px}
+
+/* ---------- Movimientos ---------- */
+.dia-sep{
+  display:flex;align-items:baseline;gap:10px;
+  margin:17px 0 3px;padding-bottom:6px;border-bottom:1px solid var(--linea);
+}
+.dia-sep .d{flex:1;font-size:11.5px;font-weight:700;color:var(--texto-2)}
+.dia-sep .t{font-size:11.5px;font-weight:600;color:var(--texto-3)}
+.dia-sep.trabajo .d::after{
+  content:'oficina';margin-left:8px;font-size:9.5px;font-weight:600;
+  color:var(--trabajo);letter-spacing:.02em;
+}
+.mov{
+  display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+  padding:11px 0;border-bottom:1px solid var(--linea);
+}
+.mov:last-child{border-bottom:0}
+.mov .cara{
+  width:36px;height:36px;border-radius:11px;flex:none;display:grid;place-items:center;
+  font-size:14px;font-weight:700;overflow:hidden;
+}
+.mov .cara img{width:100%;height:100%;object-fit:cover}
+.mov .cuerpo{flex:1;min-width:0}
+.mov .cuerpo b{
+  display:block;font-size:14px;font-weight:600;letter-spacing:-.01em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.mov .cuerpo span{
+  display:block;font-size:11.5px;color:var(--texto-3);margin-top:1px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.mov .val{font-size:14.5px;font-weight:600;text-align:right;flex:none}
+.mov .val em{display:block;font-style:normal;font-size:10px;color:var(--texto-3);
+  font-weight:500;margin-top:1px}
+.mov.sinver .cara{box-shadow:0 0 0 2px var(--senal)}
+
+/* ---------- Vacío ---------- */
+.vacio{
+  text-align:center;padding:46px 20px;color:var(--texto-3);font-size:13.5px;line-height:1.6;
+}
+.vacio b{display:block;color:var(--texto-2);font-size:15px;font-weight:600;margin-bottom:6px}
+
+/* ---------- Barra inferior ---------- */
+.barra{
+  position:fixed;left:0;right:0;bottom:0;z-index:40;
+  display:grid;grid-template-columns:repeat(4,1fr);
+  padding:9px var(--lado) calc(9px + var(--piso));
+  background:rgba(14,14,17,.93);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border-top:1px solid var(--linea);
+}
+.barra button{
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  font-size:10px;font-weight:600;color:var(--texto-3);padding:4px 0;
+  transition:color .18s;
+}
+.barra button .g{width:21px;height:21px;display:block;opacity:.6;transition:opacity .18s}
+.barra button.on{color:var(--texto)}
+.barra button.on .g{opacity:1}
+
+/* El botón de agregar a mano. Va discreto a propósito: lo normal
+   es que el banco avise y él solo confirme; escribir uno entero
+   es la excepción, no el camino principal. */
+.mas{
+  position:fixed;right:var(--lado);bottom:calc(92px + var(--piso));z-index:41;
+  width:50px;height:50px;border-radius:50%;
+  background:var(--senal);color:#1C1403;
+  font-size:26px;font-weight:400;line-height:1;
+  display:grid;place-items:center;
+  box-shadow:0 7px 22px rgba(0,0,0,.45);
+  transition:transform .16s var(--salto);
+}
+.mas:active{transform:scale(.9)}
+
+/* ---------- Hojas ---------- */
+.velo{
+  position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.62);
+  opacity:0;pointer-events:none;transition:opacity .26s;
+  backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+}
+.velo.on{opacity:1;pointer-events:auto}
+.hoja{
+  position:fixed;left:0;right:0;bottom:0;z-index:60;
+  background:var(--sup);border-radius:var(--r-g) var(--r-g) 0 0;
+  border-top:1px solid var(--linea-2);
+  max-height:90vh;overflow-y:auto;overscroll-behavior:contain;
+  padding:8px var(--lado) calc(22px + var(--piso));
+  transform:translateY(102%);transition:transform .34s var(--salto);
+}
+.hoja.on{transform:none}
+.hoja .asa{
+  width:38px;height:4px;border-radius:2px;background:var(--linea-2);
+  margin:4px auto 15px;
+}
+.hoja h3{font-size:17px;font-weight:600;letter-spacing:-.02em;margin-bottom:3px}
+.hoja .sub{font-size:12.5px;color:var(--texto-3);margin-bottom:17px}
+
+.campo{margin-bottom:14px}
+.campo label{display:block;font-size:11.5px;font-weight:600;color:var(--texto-2);margin-bottom:6px}
+.campo input,.campo select,.campo textarea{
+  width:100%;padding:12px 13px;border-radius:var(--r-m);
+  background:var(--sup-2);border:1px solid var(--linea);font-size:15px;
+  transition:border-color .18s;
+}
+.campo input:focus,.campo select:focus,.campo textarea:focus{border-color:var(--linea-2)}
+.campo input.cif{font-size:21px;font-weight:600}
+
+.opciones{display:flex;flex-wrap:wrap;gap:7px}
+.opcion{
+  padding:8px 13px;border-radius:var(--r-pill);background:var(--sup-2);
+  border:1px solid var(--linea);font-size:13px;font-weight:600;color:var(--texto-2);
+  transition:background .18s,color .18s,border-color .18s;
+}
+.opcion.on{background:var(--senal);color:#1C1403;border-color:var(--senal)}
+
+.boton{
+  width:100%;padding:14px;border-radius:var(--r-m);background:var(--senal);
+  color:#1C1403;font-size:15px;font-weight:700;margin-top:6px;
+  transition:transform .14s var(--salto),opacity .18s;
+}
+.boton:active{transform:scale(.985)}
+.boton.fantasma{background:var(--sup-2);color:var(--texto);border:1px solid var(--linea)}
+.boton.peligro{background:var(--gasto);color:#1F0A08}
+.boton[disabled]{opacity:.45;pointer-events:none}
+.botonera{display:flex;gap:9px;margin-top:14px}
+.botonera .boton{margin-top:0}
+
+/* ---------- Aviso flotante ---------- */
+.aviso{
+  position:fixed;left:50%;bottom:calc(96px + var(--piso));transform:translate(-50%,14px);
+  z-index:70;max-width:calc(100vw - 32px);
+  padding:12px 17px;border-radius:var(--r-m);
+  background:var(--sup-2);border:1px solid var(--linea-2);
+  font-size:13px;line-height:1.45;text-align:center;
+  opacity:0;pointer-events:none;transition:opacity .22s,transform .22s var(--salto);
+  box-shadow:0 10px 34px rgba(0,0,0,.5);
+}
+.aviso.on{opacity:1;transform:translate(-50%,0)}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important}
+}

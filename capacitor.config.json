@@ -1,15 +1,15 @@
 {
   "appId": "com.caudal.finanzas",
-  "appName": "Caudal",
+  "appName": "Pulso",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,
-    "backgroundColor": "#0B0E23"
+    "backgroundColor": "#0E0E11"
   },
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_caudal",
-      "iconColor": "#8B6CFF"
+      "iconColor": "#F5C451"
     },
     "SplashScreen": {
       "launchShowDuration": 700,

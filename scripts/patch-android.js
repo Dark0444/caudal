@@ -134,7 +134,7 @@ if (!manifest.includes('LectorNotificaciones')) {
   const bloque = `
         <service
             android:name=".LectorNotificaciones"
-            android:label="Caudal"
+            android:label="Pulso"
             android:exported="false"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>

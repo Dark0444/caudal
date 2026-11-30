@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Pulso">
+  <rect width="512" height="512" rx="114" fill="#0E0E11"/>
+  <!-- Un latido: plano, una deflexión alta, y sigue. El nombre hecho dibujo. -->
+  <path d="M58 290 H150 L186 290 L214 150 L252 362 L288 240 L312 290 H454"
+        fill="none" stroke="#F5C451" stroke-width="30"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

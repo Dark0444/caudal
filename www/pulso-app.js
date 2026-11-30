@@ -1,0 +1,970 @@
+/* ==========================================================
+   PULSO — pantalla
+   ========================================================== */
+'use strict';
+
+const P = window.Pulso;
+const $ = x => document.getElementById(x);
+const vibrar = ms => { try{ navigator.vibrate && navigator.vibrate(ms); }catch(e){} };
+
+let mesSel = P.mesHoy();
+let vistaSel = 'mes';
+let diaSel = null;          // día tocado en la línea de pulso
+let filtroTipo = 'todos';
+let filtroCuenta = '';
+let editando = null;        // id del movimiento abierto en la hoja
+let borrador = null;        // lo que se está escribiendo en la hoja
+let accesoLector = null;    // ¿el teléfono dejó leer las notificaciones?
+
+/* El fondo tenue de cada marca. Pegarle "22" al color solo
+   funciona si es un hex: con var(--senal) producía CSS inválido y
+   la marca salía sin fondo. color-mix acepta las dos formas. */
+const tenue = (c, pct) => `color-mix(in srgb, ${c} ${pct || 14}%, transparent)`;
+
+/* ---------- Avisos ---------- */
+let avisoT = null;
+function decir(txt, ms){
+  const a = $('aviso');
+  a.textContent = txt;
+  a.classList.add('on');
+  clearTimeout(avisoT);
+  avisoT = setTimeout(() => a.classList.remove('on'), ms || 2600);
+}
+
+/* ---------- Hojas ---------- */
+let hojaAbierta = null;
+function abrir(idHoja){
+  if(hojaAbierta) $(hojaAbierta).classList.remove('on');
+  hojaAbierta = idHoja;
+  $(idHoja).classList.add('on');
+  $('velo').classList.add('on');
+  $(idHoja).scrollTop = 0;
+}
+function cerrar(){
+  if(hojaAbierta) $(hojaAbierta).classList.remove('on');
+  hojaAbierta = null;
+  $('velo').classList.remove('on');
+}
+$('velo').onclick = cerrar;
+
+/* ==========================================================
+   CABECERA Y MESES
+   ========================================================== */
+function pintarCabecera(){
+  const h = new Date();
+  const hr = h.getHours();
+  const saludo = hr < 12 ? 'Buenos días' : hr < 19 ? 'Buenas tardes' : 'Buenas noches';
+  $('saludo').childNodes[0].nodeValue = saludo;
+  $('subSaludo').textContent = `${P.fechaLarga(P.hoy())} · ${P.nombreMes(P.mesHoy())}`;
+
+  const pend = (P.D.pend || []).length;
+  $('pendPunto').textContent = pend > 9 ? '9+' : pend;
+  $('pendPunto').classList.toggle('oculto', pend === 0);
+}
+
+function pintarMeses(){
+  /* Siempre se ofrece el mes en curso, aunque todavía no tenga
+     nada: es el que va a mirar al abrir la app. */
+  const conDatos = P.mesesConDatos();
+  const lista = [...new Set([P.mesHoy(), ...conDatos])].sort().reverse().slice(0, 14);
+  if(lista.indexOf(mesSel) < 0) mesSel = lista[0];
+  $('meses').innerHTML = lista.map(m =>
+    `<button class="mes-chip${m === mesSel ? ' on' : ''}" data-m="${m}">${P.nombreMesCorto(m)}</button>`
+  ).join('');
+}
+$('meses').onclick = e => {
+  const b = e.target.closest('[data-m]');
+  if(!b) return;
+  mesSel = b.dataset.m; diaSel = null;
+  pintarMeses(); pintarTodo(); vibrar(8);
+};
+
+/* ==========================================================
+   VISTA: MES
+   ========================================================== */
+function pintarMes(){
+  const c = P.comparar(mesSel);
+  const r = c.hoy;
+
+  $('mesRotulo').textContent = r.esMesActual ? 'Llevas gastado' : 'Gastaste';
+  $('mesTotal').textContent = P.fmt(r.total);
+
+  const pie = [];
+  if(c.pct !== null){
+    const sube = c.dif > 0;
+    const señal = sube ? '↑' : '↓';
+    pie.push(`<span class="delta ${sube ? 'sube' : 'baja'}">${señal} ${Math.abs(c.pct).toFixed(0)}%</span>`);
+    pie.push(`<span>${c.parcial ? 'que a estas alturas del mes pasado' : 'que el mes pasado'}</span>`);
+  }else if(r.total > 0){
+    pie.push('<span>no hay mes anterior con qué comparar</span>');
+  }
+  if(r.esMesActual) pie.push(`<span style="color:var(--texto-3)">· día ${r.transcurridos} de ${r.dias}</span>`);
+  $('mesPie').innerHTML = pie.join('');
+
+  pintarPulso(r);
+  pintarCats(r);
+  pintarDatos(r, c);
+  pintarComercios(r);
+  pintarFijos();
+}
+
+/* ---------- La línea de pulso ----------
+   Un trazo que recorre el mes: plano los días sin gasto, con
+   una deflexión los días que sí. Es el nombre de la app hecho
+   dibujo, y de un vistazo se ve el ritmo del mes: dónde
+   estuvieron los picos y qué tan seguido gasta. */
+function pintarPulso(r){
+  const W = 320, H = 92, base = H - 16, techo = 10;
+  const n = r.dias;
+  const paso = W / n;
+  const tope = Math.max(...r.porDia, 1);
+
+  const x = i => i * paso;
+  const centro = i => (i + 0.5) * paso;
+  const alto = v => v <= 0 ? base : base - Math.max(4, (v / tope) * (base - techo));
+
+  /* El trazo: va por la base y sube en punta los días con gasto. */
+  let d = `M 0 ${base}`;
+  for(let i = 0; i < n; i++){
+    const v = r.porDia[i];
+    if(v > 0.004){
+      const cx = centro(i), y = alto(v), ala = Math.min(paso * .36, 5);
+      d += ` L ${(cx - ala).toFixed(1)} ${base} L ${cx.toFixed(1)} ${y.toFixed(1)} L ${(cx + ala).toFixed(1)} ${base}`;
+    }
+  }
+  d += ` L ${W} ${base}`;
+
+  /* El relleno cierra el mismo contorno contra la base. */
+  const relleno = d + ` L ${W} ${base} L 0 ${base} Z`;
+
+  /* Marcas de los días de oficina, abajo del todo. */
+  let oficina = '';
+  for(let i = 0; i < n; i++){
+    const f = `${mesSel}-${String(i + 1).padStart(2, '0')}`;
+    if(P.D.cfg.diasOficina.indexOf(P.diaSemana(f)) >= 0)
+      oficina += `<rect class="oficina" x="${x(i).toFixed(1)}" y="${base + 3}" width="${(paso - 1).toFixed(1)}" height="5" rx="1"/>`;
+  }
+
+  /* Hoy, y el día tocado. */
+  let marcas = '';
+  if(r.esMesActual){
+    const cx = centro(r.transcurridos - 1);
+    marcas += `<line class="hoy-linea" x1="${cx.toFixed(1)}" y1="${techo - 6}" x2="${cx.toFixed(1)}" y2="${base + 9}"/>`;
+  }
+  const iSel = diaSel ? diaSel - 1 : -1;
+  if(iSel >= 0 && iSel < n && r.porDia[iSel] > 0.004){
+    marcas += `<circle class="punta" cx="${centro(iSel).toFixed(1)}" cy="${alto(r.porDia[iSel]).toFixed(1)}" r="3.2"/>`;
+  }
+
+  /* Zonas tocables, una por día, invisibles. */
+  let toques = '';
+  for(let i = 0; i < n; i++)
+    toques += `<rect x="${x(i).toFixed(1)}" y="0" width="${paso.toFixed(1)}" height="${H}" fill="transparent" data-dia="${i + 1}"/>`;
+
+  $('pulsoSvg').innerHTML = `
+    <defs><linearGradient id="degPulso" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="var(--senal)"/><stop offset="100%" stop-color="var(--senal)" stop-opacity="0"/>
+    </linearGradient></defs>
+    ${oficina}
+    <path class="relleno" d="${relleno}"/>
+    <line class="base" x1="0" y1="${base}" x2="${W}" y2="${base}" vector-effect="non-scaling-stroke"/>
+    <path class="trazo" d="${d}" vector-effect="non-scaling-stroke"/>
+    ${marcas}
+    ${toques}`;
+
+  $('pulsoIni').textContent = '1';
+  $('pulsoFin').textContent = String(n);
+  pintarPulsoSel(r);
+}
+
+function pintarPulsoSel(r){
+  const el = $('pulsoSel');
+  const i = diaSel ? diaSel - 1 : (r.esMesActual ? r.transcurridos - 1 : r.porDia.indexOf(Math.max(...r.porDia)));
+  if(i < 0 || i >= r.dias){ el.textContent = ''; return; }
+  const f = `${mesSel}-${String(i + 1).padStart(2, '0')}`;
+  const v = r.porDia[i], cuantos = r.movsDia[i];
+  const partes = [`<b>${P.fechaLarga(f)}</b>`];
+  if(v > 0.004){
+    partes.push(`<span class="cif">${P.fmt(v)}</span>`);
+    partes.push(`${cuantos} ${cuantos === 1 ? 'movimiento' : 'movimientos'}`);
+  }else{
+    partes.push('no gastaste nada');
+  }
+  if(P.D.cfg.diasOficina.indexOf(P.diaSemana(f)) >= 0) partes.push('día de oficina');
+  el.innerHTML = partes.join(' · ');
+}
+
+$('pulsoSvg').addEventListener('click', e => {
+  const t = e.target.closest('[data-dia]');
+  if(!t) return;
+  const d = Number(t.dataset.dia);
+  diaSel = (diaSel === d) ? null : d;
+  pintarPulso(P.resumenMes(mesSel));
+  vibrar(6);
+});
+
+/* ---------- Categorías ---------- */
+let verTodasCats = false;
+function pintarCats(r){
+  const filas = Object.entries(r.porCat)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => ({k, v, c: P.CATS[k] || P.CATS.otros}));
+  if(!filas.length){
+    $('catsLista').innerHTML = `<div class="vacio"><b>Nada todavía</b>Cuando el banco avise un cobro, aparecerá aquí clasificado solo.</div>`;
+    $('verTodasCats').style.display = 'none';
+    return;
+  }
+  const tope = filas[0].v;
+  const ver = verTodasCats ? filas : filas.slice(0, 6);
+  $('verTodasCats').style.display = filas.length > 6 ? '' : 'none';
+  $('verTodasCats').textContent = verTodasCats ? 'ver menos' : `ver las ${filas.length}`;
+  $('catsLista').innerHTML = ver.map(f => {
+    const pct = r.total > 0 ? (f.v / r.total) * 100 : 0;
+    const cuantos = P.movsDe(mesSel).filter(m => m.tipo === 'gasto' && m.cat === f.k).length;
+    return `<button class="cat-fila" data-cat="${f.k}">
+      <span class="cat-ico" style="background:${tenue(f.c.c)};color:${f.c.c}">${f.c.g}</span>
+      <span class="cat-cuerpo">
+        <span class="n">${f.c.n}<em>${cuantos} ${cuantos === 1 ? 'vez' : 'veces'}</em></span>
+        <span class="cat-barra"><i style="width:${(f.v / tope * 100).toFixed(1)}%;background:${f.c.c}"></i></span>
+      </span>
+      <span class="cat-monto cif">${P.fmt(f.v)}<em>${pct.toFixed(0)}%</em></span>
+    </button>`;
+  }).join('');
+}
+$('verTodasCats').onclick = () => { verTodasCats = !verTodasCats; pintarCats(P.resumenMes(mesSel)); };
+$('catsLista').onclick = e => {
+  const b = e.target.closest('[data-cat]');
+  if(!b) return;
+  irA('movs');
+  $('buscar').value = P.CATS[b.dataset.cat].n;
+  pintarMovs();
+};
+
+/* ---------- El mes en números ---------- */
+function pintarDatos(r, c){
+  const d = [];
+  d.push(['Promedio por día', P.fmt(r.promedio), `${r.transcurridos} ${r.transcurridos === 1 ? 'día' : 'días'}`]);
+  if(r.esMesActual) d.push(['Va camino a', P.fmt(r.proyeccion), 'si sigues a este ritmo']);
+  else d.push(['Movimientos', String(r.cuantos), 'en el mes']);
+  d.push(['Días que gastaste', `${r.diasConGasto} de ${r.transcurridos}`,
+          r.diasConGasto ? `${(r.diasConGasto / Math.max(r.transcurridos,1) * 100).toFixed(0)}% de los días` : '']);
+  d.push(['Día más caro', r.picoDia ? `${r.picoDia}` : '—',
+          r.picoDia ? P.fmt(r.picoMonto) : 'sin gastos']);
+  d.push(['De oficina', P.fmt(r.trabajo),
+          r.total > 0 ? `${(r.trabajo / r.total * 100).toFixed(0)}% del mes` : '']);
+  d.push(['De descanso', P.fmt(r.personal),
+          r.total > 0 ? `${(r.personal / r.total * 100).toFixed(0)}% del mes` : '']);
+  if(r.totalPagos > 0) d.push(['Pagos a la tarjeta', P.fmt(r.totalPagos), 'no cuentan como gasto']);
+  $('mesDatos').innerHTML = d.map(([k, v, s]) =>
+    `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${s || ''}</div></div>`
+  ).join('');
+}
+
+/* ---------- Comercios ---------- */
+function pintarComercios(r){
+  const filas = Object.values(r.porComercio).sort((a, b) => b.total - a.total).slice(0, 6);
+  if(!filas.length){ $('comerciosLista').innerHTML = ''; return; }
+  const tope = filas[0].total;
+  $('comerciosLista').innerHTML = filas.map(f => `
+    <div class="cat-fila">
+      <span class="cat-ico" style="background:var(--sup-2);color:var(--texto-2)">${esc(f.nombre.charAt(0))}</span>
+      <span class="cat-cuerpo">
+        <span class="n">${esc(f.nombre)}<em>${f.veces} ${f.veces === 1 ? 'vez' : 'veces'}</em></span>
+        <span class="cat-barra"><i style="width:${(f.total / tope * 100).toFixed(1)}%;background:var(--texto-3)"></i></span>
+      </span>
+      <span class="cat-monto cif">${P.fmt(f.total)}</span>
+    </div>`).join('');
+}
+
+/* ---------- Recordatorios en el mes ---------- */
+function pintarFijos(){
+  const f = P.fijosPendientes().filter(x => x.faltan >= -3 && x.faltan <= 12 && !x.visto);
+  if(!f.length){ $('fijosBloque').innerHTML = ''; return; }
+  $('fijosBloque').innerHTML = `<div class="titulo"><h2>Te toca pagar</h2><button class="acc" id="verFijos">gestionar</button></div>` +
+    f.map(x => `<div class="cat-fila">
+      <span class="cat-ico" style="background:${tenue('var(--senal)')};color:var(--senal)">📌</span>
+      <span class="cat-cuerpo"><span class="n">${esc(x.nombre)}<em>${
+        x.faltan < 0 ? 'se pasó por ' + (-x.faltan) + ' días' :
+        x.faltan === 0 ? 'hoy' : 'en ' + x.faltan + ' días'}</em></span></span>
+      <span class="cat-monto cif">${x.monto ? P.fmt(x.monto) : ''}</span>
+    </div>`).join('');
+  const b = $('verFijos'); if(b) b.onclick = abrirFijos;
+}
+
+/* ==========================================================
+   VISTA: MOVIMIENTOS
+   ========================================================== */
+function pintarFiltroCuenta(){
+  $('filtroCuenta').innerHTML = `<button class="opcion${filtroCuenta === '' ? ' on' : ''}" data-c="">Todas</button>` +
+    P.D.cuentas.map(c => `<button class="opcion${filtroCuenta === c.id ? ' on' : ''}" data-c="${c.id}">${esc(c.nombre)}</button>`).join('');
+}
+$('filtroCuenta').onclick = e => {
+  const b = e.target.closest('[data-c]'); if(!b) return;
+  filtroCuenta = b.dataset.c; pintarFiltroCuenta(); pintarMovs(); vibrar(6);
+};
+$('filtroTipo').onclick = e => {
+  const b = e.target.closest('[data-f]'); if(!b) return;
+  filtroTipo = b.dataset.f;
+  [...$('filtroTipo').children].forEach(x => x.classList.toggle('on', x === b));
+  pintarMovs(); vibrar(6);
+};
+$('buscar').oninput = () => pintarMovs();
+
+function movsFiltrados(){
+  const q = $('buscar').value.trim().toLowerCase();
+  return P.movsDe(mesSel).filter(m => {
+    if(filtroTipo === 'gasto' && m.tipo !== 'gasto') return false;
+    if(filtroTipo === 'pago' && m.tipo !== 'pago') return false;
+    if(filtroTipo === 'trabajo' && m.ctx !== 'trabajo') return false;
+    if(filtroCuenta && m.cuentaId !== filtroCuenta) return false;
+    if(q){
+      const cat = (P.CATS[m.cat] || {}).n || '';
+      if(!(m.comercio + ' ' + cat + ' ' + m.nota).toLowerCase().includes(q)) return false;
+    }
+    return true;
+  }).sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0);
+}
+
+function pintarMovs(){
+  const arr = movsFiltrados();
+  const total = arr.filter(m => m.tipo === 'gasto').reduce((a, m) => a + m.monto, 0);
+  $('movsTitulo').textContent = `${arr.length} ${arr.length === 1 ? 'movimiento' : 'movimientos'}`;
+  $('movsCuenta').textContent = total > 0 ? P.fmt(total) : '';
+
+  if(!arr.length){
+    $('movsLista').innerHTML = `<div class="vacio"><b>Nada que mostrar</b>${
+      P.movsDe(mesSel).length ? 'Prueba quitando algún filtro.' : 'Este mes todavía no tiene movimientos.'}</div>`;
+    return;
+  }
+
+  /* Agrupados por día, como un libro de cuentas: la fecha
+     encabeza el bloque y deja de repetirse en cada renglón. */
+  const dias = [];
+  arr.forEach(m => {
+    const g = dias[dias.length - 1];
+    if(g && g.f === m.fecha) g.movs.push(m); else dias.push({f: m.fecha, movs: [m]});
+  });
+
+  $('movsLista').innerHTML = dias.map(g => {
+    const suma = g.movs.filter(m => m.tipo === 'gasto').reduce((a, m) => a + m.monto, 0);
+    const oficina = P.D.cfg.diasOficina.indexOf(P.diaSemana(g.f)) >= 0;
+    return `<div class="dia-sep${oficina ? ' trabajo' : ''}">
+        <span class="d">${P.fechaLarga(g.f)}</span>
+        <span class="t cif">${suma > 0 ? P.fmt(suma) : ''}</span>
+      </div>` + g.movs.map(fila).join('');
+  }).join('');
+}
+
+function fila(m){
+  const c = m.tipo === 'pago' ? {n:'Pago', g:'✓', c:'var(--pago)'} : (P.CATS[m.cat] || P.CATS.otros);
+  const col = m.tipo === 'pago' ? 'var(--pago)' : c.c;
+  const cuenta = P.D.cuentas.find(x => x.id === m.cuentaId);
+  const sub = [c.n, cuenta ? cuenta.nombre : null, m.ctx === 'trabajo' ? 'oficina' : null]
+    .filter(Boolean).join(' · ');
+  return `<button class="mov" data-mov="${m.id}">
+    <span class="cara" style="background:${tenue(col)};color:${col}">${c.g}</span>
+    <span class="cuerpo"><b>${esc(m.comercio)}</b><span>${esc(sub)}</span></span>
+    <span class="val cif"${m.tipo === 'pago' ? ' style="color:var(--pago)"' : ''}>${m.tipo === 'pago' ? '+' : '−'}${P.fmt(m.monto)}</span>
+  </button>`;
+}
+$('movsLista').onclick = e => {
+  const b = e.target.closest('[data-mov]');
+  if(b) abrirMov(b.dataset.mov);
+};
+
+/* ==========================================================
+   VISTA: TARJETA
+   ========================================================== */
+function pintarTarjeta(){
+  const t = P.estadoTarjeta();
+  $('tcDeuda').textContent = P.fmt(t.deuda);
+
+  const pie = [];
+  if(t.diasParaPago !== null){
+    const d = t.diasParaPago;
+    const urgente = d <= 5;
+    pie.push(`<span class="delta ${urgente ? 'sube' : ''}">${
+      d < 0 ? 'se pasó por ' + (-d) + ' días' :
+      d === 0 ? 'se paga hoy' :
+      d === 1 ? 'se paga mañana' : 'faltan ' + d + ' días'}</span>`);
+  }
+  pie.push(`<span>de Q ${t.limite.toLocaleString('es-GT')} de límite</span>`);
+  $('tcPie').innerHTML = pie.join('');
+
+  const d = [
+    ['Disponible', P.fmt(t.disponible), `${((1 - t.usado) * 100).toFixed(0)}% libre`],
+    ['Pago mínimo', P.fmt(t.minimo), t.fechaPago ? 'antes del ' + P.fechaLarga(t.fechaPago) : ''],
+    ['Saldo al corte', P.fmt(t.saldoCorte), t.fechaCorte ? P.fechaLarga(t.fechaCorte) : 'sin corte'],
+    ['Desde el corte', P.fmt(t.consumosPost), t.abonosPost > 0 ? 'y abonaste ' + P.fmt(t.abonosPost) : 'en consumos'],
+  ];
+  $('tcDatos').innerHTML = d.map(([k, v, s]) =>
+    `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${s}</div></div>`).join('');
+
+  if(!t.cuotas.length){
+    $('tcCuotas').innerHTML = `<div class="vacio">Sin cuotas activas.</div>`;
+  }else{
+    $('tcCuotas').innerHTML = t.cuotas.map(q => {
+      const pct = q.total > 0 ? (q.pagadas / q.total) * 100 : 0;
+      return `<div class="cat-fila">
+        <span class="cat-ico" style="background:${tenue('var(--senal)')};color:var(--senal)">📆</span>
+        <span class="cat-cuerpo">
+          <span class="n">${esc(q.nombre)}<em>${q.pagadas} de ${q.total} · ${P.fmt(q.monto)} al mes</em></span>
+          <span class="cat-barra"><i style="width:${pct.toFixed(1)}%;background:var(--senal)"></i></span>
+        </span>
+        <span class="cat-monto cif">${P.fmt(q.restante)}<em>${q.listo ? 'pagada' : 'faltan ' + q.faltan}</em></span>
+      </div>`;
+    }).join('');
+  }
+
+  if(!t.movs.length){
+    $('tcMovs').innerHTML = `<div class="vacio">Nada desde el corte del ${t.fechaCorte ? P.fechaLarga(t.fechaCorte) : '—'}.</div>`;
+  }else{
+    $('tcMovs').innerHTML = t.movs.slice().reverse().map(fila).join('');
+  }
+}
+$('tcMovs').onclick = e => {
+  const b = e.target.closest('[data-mov]'); if(b) abrirMov(b.dataset.mov);
+};
+
+/* ==========================================================
+   VISTA: ESTADÍSTICAS
+   ========================================================== */
+function barrasHoriz(filas, color){
+  if(!filas.length) return `<div class="vacio">Todavía no hay suficiente para comparar.</div>`;
+  const tope = Math.max(...filas.map(f => f.v), 1);
+  return `<div class="cats">` + filas.map(f => `
+    <div class="cat-fila">
+      <span class="cat-ico" style="background:${tenue(f.color || color)};color:${f.color || color}">${f.g || ''}</span>
+      <span class="cat-cuerpo">
+        <span class="n">${esc(f.n)}${f.sub ? `<em>${esc(f.sub)}</em>` : ''}</span>
+        <span class="cat-barra"><i style="width:${(f.v / tope * 100).toFixed(1)}%;background:${f.color || color}"></i></span>
+      </span>
+      <span class="cat-monto cif">${P.fmt(f.v)}</span>
+    </div>`).join('') + `</div>`;
+}
+
+function pintarStats(){
+  const meses = P.mesesConDatos().slice(0, 6);
+
+  /* Mes contra mes */
+  $('statMeses').innerHTML = barrasHoriz(meses.map(m => {
+    const r = P.resumenMes(m);
+    return {n: P.nombreMes(m), v: r.total, g: '',
+            sub: `${r.cuantos} movimientos · ${P.fmt(r.promedio)} al día`,
+            color: m === mesSel ? 'var(--senal)' : 'var(--texto-3)'};
+  }), 'var(--texto-3)');
+
+  /* Oficina vs descanso, en todos los meses que hay */
+  const todos = P.D.movs.filter(m => m.tipo === 'gasto');
+  const trab = todos.filter(m => m.ctx === 'trabajo').reduce((a, m) => a + m.monto, 0);
+  const pers = todos.filter(m => m.ctx === 'personal').reduce((a, m) => a + m.monto, 0);
+  const nTrab = new Set(todos.filter(m => m.ctx === 'trabajo').map(m => m.fecha)).size;
+  const nPers = new Set(todos.filter(m => m.ctx === 'personal').map(m => m.fecha)).size;
+  $('statCtx').innerHTML = barrasHoriz([
+    {n:'Días de oficina', v:trab, g:'', color:'var(--trabajo)',
+     sub: nTrab ? `${nTrab} días · ${P.fmt(trab / nTrab)} por día` : ''},
+    {n:'Días de descanso', v:pers, g:'', color:'var(--pago)',
+     sub: nPers ? `${nPers} días · ${P.fmt(pers / nPers)} por día` : ''},
+  ]);
+
+  /* Qué día de la semana gasta más */
+  const porDia = [0,0,0,0,0,0,0], diasVistos = [new Set(),new Set(),new Set(),new Set(),new Set(),new Set(),new Set()];
+  todos.forEach(m => { const d = P.diaSemana(m.fecha); porDia[d] += m.monto; diasVistos[d].add(m.fecha); });
+  const nombres = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+  const semana = porDia.map((v, i) => ({
+    n: nombres[i], v, g: '',
+    color: P.D.cfg.diasOficina.indexOf(i) >= 0 ? 'var(--trabajo)' : 'var(--texto-3)',
+    sub: diasVistos[i].size ? `${P.fmt(v / diasVistos[i].size)} por día` : 'sin gastos',
+  })).sort((a, b) => b.v - a.v);
+  $('statSemana').innerHTML = barrasHoriz(semana);
+
+  /* Categorías en todo el historial */
+  const cats = {};
+  todos.forEach(m => { cats[m.cat] = (cats[m.cat] || 0) + m.monto; });
+  $('statCats').innerHTML = barrasHoriz(
+    Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => {
+      const c = P.CATS[k] || P.CATS.otros;
+      const veces = todos.filter(m => m.cat === k).length;
+      return {n: c.n, v, g: c.g, color: c.c, sub: `${veces} ${veces === 1 ? 'vez' : 'veces'}`};
+    }));
+
+  /* Promedios */
+  const total = todos.reduce((a, m) => a + m.monto, 0);
+  const nMeses = Math.max(meses.length, 1);
+  const fechas = new Set(todos.map(m => m.fecha));
+  const dat = [
+    ['Gastado en total', P.fmt(total), `${meses.length} ${meses.length === 1 ? 'mes' : 'meses'}`],
+    ['Por mes', P.fmt(total / nMeses), 'promedio'],
+    ['Por movimiento', todos.length ? P.fmt(total / todos.length) : P.fmt(0), `${todos.length} movimientos`],
+    ['Días con gasto', String(fechas.size), fechas.size ? P.fmt(total / fechas.size) + ' por día' : ''],
+  ];
+  $('statDatos').innerHTML = dat.map(([k, v, s]) =>
+    `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${s}</div></div>`).join('');
+}
+
+/* ==========================================================
+   HOJA: MOVIMIENTO
+   ========================================================== */
+function abrirMov(mid){
+  editando = mid || null;
+  const m = mid ? P.D.movs.find(x => x.id === mid) : null;
+  borrador = m
+    ? {...m}
+    : {monto:'', comercio:'', fecha:P.hoy(), cuentaId:P.D.cuentas[0].id, tipo:'gasto', cat:null, nota:''};
+
+  $('hMovTitulo').textContent = m ? 'Editar movimiento' : 'Nuevo movimiento';
+  $('hMovSub').textContent = m
+    ? (m.origen === 'aviso' ? 'Lo capturó el aviso del banco' :
+       m.origen === 'caudal' ? 'Viene de tu historial de Caudal' : 'Lo escribiste tú')
+    : 'Normalmente no hace falta: el banco los avisa solo.';
+  $('mMonto').value = m ? m.monto.toFixed(2) : '';
+  $('mComercio').value = m ? m.comercio : '';
+  $('mFecha').value = borrador.fecha;
+  $('mBorrarFila').style.display = m ? '' : 'none';
+
+  pintarOpcionesMov();
+  abrir('hMov');
+  if(!m) setTimeout(() => $('mMonto').focus(), 320);
+}
+
+function pintarOpcionesMov(){
+  $('mCuentas').innerHTML = P.D.cuentas.map(c =>
+    `<button class="opcion${borrador.cuentaId === c.id ? ' on' : ''}" data-cu="${c.id}">${esc(c.nombre)}</button>`).join('');
+  [...$('mTipo').children].forEach(b => b.classList.toggle('on', b.dataset.t === borrador.tipo));
+
+  const esPago = borrador.tipo === 'pago';
+  $('mCatCampo').style.display = esPago ? 'none' : '';
+  if(!esPago){
+    const auto = P.categorizar($('mComercio').value || borrador.comercio || '', borrador.fecha);
+    const elegida = borrador.cat || auto.cat;
+    $('mCatAuto').textContent = borrador.cat ? '· la cambiaste tú' : '· la puso Pulso sola';
+    $('mCats').innerHTML = Object.entries(P.CATS).map(([k, c]) =>
+      `<button class="opcion${elegida === k ? ' on' : ''}" data-ca="${k}">${c.g} ${c.n}</button>`).join('');
+  }
+}
+$('mCuentas').onclick = e => { const b = e.target.closest('[data-cu]'); if(!b) return;
+  borrador.cuentaId = b.dataset.cu; pintarOpcionesMov(); vibrar(6); };
+$('mTipo').onclick = e => { const b = e.target.closest('[data-t]'); if(!b) return;
+  borrador.tipo = b.dataset.t; pintarOpcionesMov(); vibrar(6); };
+$('mCats').onclick = e => { const b = e.target.closest('[data-ca]'); if(!b) return;
+  borrador.cat = b.dataset.ca; pintarOpcionesMov(); vibrar(6); };
+$('mComercio').oninput = () => { if(!borrador.cat) pintarOpcionesMov(); };
+$('mFecha').onchange = () => { borrador.fecha = $('mFecha').value || P.hoy(); pintarOpcionesMov(); };
+
+$('mGuardar').onclick = () => {
+  const monto = parseFloat(String($('mMonto').value).replace(/[^\d.,-]/g, '').replace(',', '.'));
+  if(!(monto > 0)){ decir('Falta el monto'); $('mMonto').focus(); return; }
+  const comercio = $('mComercio').value.trim();
+  if(!comercio){ decir('Falta decir dónde fue'); $('mComercio').focus(); return; }
+
+  const datos = {monto, comercio, fecha: $('mFecha').value || P.hoy(),
+                 cuentaId: borrador.cuentaId, tipo: borrador.tipo, cat: borrador.cat};
+
+  if(editando){
+    /* Si cambió la categoría a mano, Pulso lo aprende para ese
+       comercio y lo aplica a los anteriores: corregir una vez
+       arregla el pasado y el futuro. */
+    const antes = P.D.movs.find(x => x.id === editando);
+    const cambioCat = borrador.cat && antes && antes.cat !== borrador.cat && borrador.tipo === 'gasto';
+    P.editarMov(editando, datos);
+    if(cambioCat){
+      const n = P.aprenderRegla(comercio, borrador.cat);
+      decir(n > 1 ? `Listo. Corregí ${n} movimientos de ${P.limpiarComercio(comercio)}` : 'Listo, y lo recordaré');
+    }else decir('Actualizado');
+  }else{
+    const r = P.agregarMov(datos);
+    if(!r){ decir('Ese movimiento ya estaba'); return; }
+    decir('Guardado');
+  }
+  P.guardarYa();
+  cerrar(); pintarTodo(); vibrar(10);
+};
+
+$('mBorrar').onclick = () => {
+  if(!editando) return;
+  P.borrarMov(editando); P.guardarYa();
+  cerrar(); pintarTodo(); decir('Borrado'); vibrar(14);
+};
+
+/* ==========================================================
+   HOJA: COBROS POR CONFIRMAR
+   Nunca entran solos. Un monto mal leído —70.50 donde iban
+   7.05— ensucia el registro, y eso es peor que no capturarlo.
+   ========================================================== */
+function abrirPend(){
+  const p = P.D.pend || [];
+  const sinPermiso = (accesoLector === false) ? `<div style="padding:13px;border-radius:var(--r-m);background:${tenue('var(--gasto)',16)};border:1px solid ${tenue('var(--gasto)',34)};font-size:12.5px;line-height:1.5;margin-bottom:16px">
+      <b style="color:var(--gasto)">Pulso no puede leer tus notificaciones.</b><br>
+      Sin ese permiso no va a capturar ningún cobro. Está en Ajustes del teléfono → Notificaciones → Acceso a notificaciones → Pulso.
+      <button class="boton fantasma" id="pedirAcceso" style="margin-top:11px">Abrir ajustes del teléfono</button>
+    </div>` : '';
+  if(!p.length){
+    $('pendLista').innerHTML = sinPermiso + `<div class="vacio"><b>Nada pendiente</b>Cuando llegue un aviso del banco, aparecerá aquí para que lo confirmes.</div>`;
+  }else{
+    $('pendLista').innerHTML = sinPermiso + p.map((x, i) => {
+      const auto = P.categorizar(x.comercio || '', x.fecha || P.hoy());
+      const c = P.CATS[auto.cat];
+      const dudoso = x.confianza === 'revisar';
+      return `<div style="padding:13px 0;border-bottom:1px solid var(--linea)">
+        <div style="display:flex;align-items:center;gap:11px">
+          <span class="cat-ico" style="background:${tenue(c.c)};color:${c.c};width:34px;height:34px">${c.g}</span>
+          <div style="flex:1;min-width:0">
+            <b style="display:block;font-size:14px">${esc(P.limpiarComercio(x.comercio || 'Sin comercio'))}</b>
+            <span style="font-size:11.5px;color:var(--texto-3)">${c.n} · ${esc(x.fecha || '')}${
+              x.tarjeta ? ' · ••' + esc(x.tarjeta) : ''}</span>
+          </div>
+          <b class="cif" style="font-size:16px">${P.fmt(x.monto)}</b>
+        </div>
+        ${dudoso ? `<div style="font-size:11.5px;color:var(--gasto);margin-top:7px">No estoy seguro del monto. Revísalo contra el aviso antes de confirmar.</div>` : ''}
+        <div class="botonera" style="margin-top:10px">
+          <button class="boton" data-pc="${i}" style="margin:0">Confirmar</button>
+          <button class="boton fantasma" data-pe="${i}" style="margin:0">Editar</button>
+          <button class="boton fantasma" data-px="${i}" style="margin:0;flex:0 0 auto;padding-left:16px;padding-right:16px">✕</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  const pa = $('pedirAcceso');
+  if(pa) pa.onclick = () => {
+    const N = nativo();
+    if(N && N.abrirAjustesAcceso){ try{ N.abrirAjustesAcceso(); decir('Actívalo ahí y vuelve'); }catch(e){} }
+    else decir('Ábrelo desde los ajustes del teléfono');
+  };
+  abrir('hPend');
+}
+$('pendLista').onclick = e => {
+  const c = e.target.closest('[data-pc]'), ed = e.target.closest('[data-pe]'), x = e.target.closest('[data-px]');
+  if(c){ confirmarPend(Number(c.dataset.pc)); }
+  else if(ed){ editarPend(Number(ed.dataset.pe)); }
+  else if(x){
+    const i = Number(x.dataset.px), q = P.D.pend[i];
+    if(q && q.id) soltarEnTelefono([q.id]);
+    P.D.pend.splice(i, 1); P.guardarYa();
+    if(P.D.pend.length) abrirPend(); else cerrar();
+    pintarCabecera(); vibrar(8);
+  }
+};
+function confirmarPend(i){
+  const x = (P.D.pend || [])[i];
+  if(!x) return;
+  const r = P.agregarMov({
+    monto: x.monto, comercio: x.comercio, fecha: x.fecha || P.hoy(), hora: x.hora || '',
+    cuentaId: cuentaDeAviso(x), tipo: x.tipo === 'pago' ? 'pago' : 'gasto',
+    origen: 'aviso', huella: x.huella || '',
+  });
+  if(x.id) soltarEnTelefono([x.id]);
+  P.D.pend.splice(i, 1);
+  P.guardarYa();
+  /* Si era el último, la hoja ya no tiene nada que mostrar: dejarla
+     abierta con un "nada pendiente" obliga a cerrarla a mano. */
+  if(P.D.pend.length) abrirPend(); else cerrar();
+  pintarTodo();
+  decir(r ? 'Registrado' : 'Ese cobro ya estaba registrado');
+  vibrar(10);
+}
+function editarPend(i){
+  const x = (P.D.pend || [])[i];
+  if(!x) return;
+  if(x.id) soltarEnTelefono([x.id]);
+  P.D.pend.splice(i, 1); P.guardarYa();
+  cerrar();
+  setTimeout(() => {
+    abrirMov(null);
+    $('mMonto').value = Number(x.monto).toFixed(2);
+    $('mComercio').value = P.limpiarComercio(x.comercio || '');
+    $('mFecha').value = x.fecha || P.hoy();
+    borrador.fecha = $('mFecha').value;
+    borrador.cuentaId = cuentaDeAviso(x);
+    borrador.tipo = x.tipo === 'pago' ? 'pago' : 'gasto';
+    pintarOpcionesMov();
+  }, 300);
+  pintarCabecera();
+}
+/* El aviso trae los últimos cuatro dígitos; con eso se sabe si
+   fue la tarjeta o una cuenta. */
+function cuentaDeAviso(x){
+  if(x.tarjeta){
+    const c = P.D.cuentas.find(c => c.ult && c.ult === String(x.tarjeta));
+    if(c) return c.id;
+  }
+  if(x.cuentaId && P.D.cuentas.some(c => c.id === x.cuentaId)) return x.cuentaId;
+  return P.D.cuentas[0].id;
+}
+$('btnPend').onclick = abrirPend;
+
+/* ==========================================================
+   HOJA: TARJETA — corte y cuotas
+   ========================================================== */
+$('btnCorte').onclick = () => {
+  const t = P.D.tarjeta;
+  $('cFecha').value = (t.corte || {}).fecha || '';
+  $('cSaldo').value = Number((t.corte || {}).saldo || 0).toFixed(2);
+  $('cMinimo').value = Number((t.corte || {}).minimo || 0).toFixed(2);
+  $('cPago').value = (t.corte || {}).pago || '';
+  $('cLimite').value = Number(t.limite || 0).toFixed(2);
+  abrir('hCorte');
+};
+$('cGuardar').onclick = () => {
+  const n = v => parseFloat(String(v).replace(/[^\d.,-]/g, '').replace(',', '.')) || 0;
+  P.D.tarjeta.corte = {
+    fecha: $('cFecha').value || '', saldo: n($('cSaldo').value),
+    minimo: n($('cMinimo').value), pago: $('cPago').value || '',
+  };
+  P.D.tarjeta.limite = n($('cLimite').value) || P.D.tarjeta.limite;
+  P.guardarYa(); cerrar(); pintarTodo(); decir('Corte actualizado'); vibrar(10);
+};
+
+$('btnCuotas').onclick = abrirCuotas;
+function abrirCuotas(){
+  const q = P.D.tarjeta.cuotas || [];
+  $('cuotasLista').innerHTML = q.length ? q.map((x, i) => `
+    <div style="padding:12px 0;border-bottom:1px solid var(--linea)">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div style="flex:1;min-width:0">
+          <b style="font-size:14px">${esc(x.nombre)}</b>
+          <div style="font-size:11.5px;color:var(--texto-3)">${P.fmt(x.monto)} × ${x.total} cuotas</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button class="opcion" data-qm="${i}" style="padding:6px 12px">−</button>
+          <b class="cif" style="min-width:42px;text-align:center">${x.pagadas}/${x.total}</b>
+          <button class="opcion" data-qp="${i}" style="padding:6px 12px">+</button>
+        </div>
+        <button class="opcion" data-qx="${i}" style="padding:6px 11px;color:var(--gasto)">✕</button>
+      </div>
+    </div>`).join('') : `<div class="vacio">Sin cuotas.</div>`;
+  abrir('hCuotas');
+}
+$('cuotasLista').onclick = e => {
+  const q = P.D.tarjeta.cuotas;
+  const p = e.target.closest('[data-qp]'), m = e.target.closest('[data-qm]'), x = e.target.closest('[data-qx]');
+  if(p){ const i = +p.dataset.qp; q[i].pagadas = Math.min(q[i].total, q[i].pagadas + 1); }
+  else if(m){ const i = +m.dataset.qm; q[i].pagadas = Math.max(0, q[i].pagadas - 1); }
+  else if(x){ q.splice(+x.dataset.qx, 1); }
+  else return;
+  P.guardarYa(); abrirCuotas(); pintarTarjeta(); vibrar(8);
+};
+$('btnNuevaCuota').onclick = () => {
+  const nombre = prompt('¿De qué es la cuota? (por ejemplo: La Curacao)');
+  if(!nombre) return;
+  const monto = parseFloat(prompt('¿Cuánto pagas cada mes?') || '0');
+  const total = parseInt(prompt('¿Cuántas cuotas en total?') || '0', 10);
+  if(!(monto > 0) || !(total > 0)){ decir('Faltaron datos'); return; }
+  P.D.tarjeta.cuotas.push({nombre: nombre.trim(), monto, pagadas: 0, total, desde: P.hoy()});
+  P.guardarYa(); abrirCuotas(); pintarTarjeta();
+};
+
+/* ==========================================================
+   HOJA: RECORDATORIOS
+   ========================================================== */
+function abrirFijos(){
+  const f = P.D.fijos || [];
+  $('fijosLista').innerHTML = f.length ? f.map((x, i) => `
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--linea)">
+      <div style="flex:1;min-width:0">
+        <b style="font-size:14px">${esc(x.nombre)}</b>
+        <div style="font-size:11.5px;color:var(--texto-3)">cada día ${x.dia}${x.monto ? ' · ' + P.fmt(x.monto) : ''}</div>
+      </div>
+      <button class="opcion" data-fx="${i}" style="padding:6px 11px;color:var(--gasto)">✕</button>
+    </div>`).join('') : `<div class="vacio">Sin recordatorios.</div>`;
+  abrir('hFijos');
+}
+$('fijosLista').onclick = e => {
+  const x = e.target.closest('[data-fx]'); if(!x) return;
+  P.D.fijos.splice(+x.dataset.fx, 1); P.guardarYa(); abrirFijos(); pintarMes(); vibrar(8);
+};
+$('btnNuevoFijo').onclick = () => {
+  const nombre = prompt('¿Qué pago quieres que te recuerde? (por ejemplo: Universidad)');
+  if(!nombre) return;
+  const dia = parseInt(prompt('¿Qué día del mes?') || '0', 10);
+  if(!(dia >= 1 && dia <= 31)){ decir('El día tiene que ir de 1 a 31'); return; }
+  const monto = parseFloat(prompt('¿De cuánto? (puedes dejarlo vacío)') || '0') || 0;
+  P.D.fijos.push({nombre: nombre.trim(), dia, monto});
+  P.guardarYa(); abrirFijos(); pintarMes();
+};
+
+/* ==========================================================
+   HOJA: AJUSTES
+   ========================================================== */
+$('btnAjustes').onclick = () => {
+  const nMovs = P.D.movs.length, nMeses = P.mesesConDatos().length;
+  const hayCaudal = !!P.leerCaudal();
+  const fallos = P.comprobar();
+  $('ajCuerpo').innerHTML = `
+    <div class="datos" style="margin-bottom:18px">
+      <div class="dato"><div class="k">Movimientos</div><div class="v cif">${nMovs}</div><div class="s">${nMeses} ${nMeses === 1 ? 'mes' : 'meses'}</div></div>
+      <div class="dato"><div class="k">Reglas aprendidas</div><div class="v cif">${P.D.reglas.length}</div><div class="s">de comercios que corregiste</div></div>
+    </div>
+
+    <div class="titulo" style="margin-top:4px"><h2>Días de oficina</h2></div>
+    <div class="sub" style="margin-bottom:10px">Lo que gastes esos días se marca como de trabajo.</div>
+    <div class="opciones" id="ajDias">${
+      ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'].map((d, i) =>
+        `<button class="opcion${P.D.cfg.diasOficina.indexOf(i) >= 0 ? ' on' : ''}" data-d="${i}">${d}</button>`).join('')}</div>
+
+    <div class="titulo"><h2>Recordatorios de pago</h2></div>
+    <button class="boton fantasma" id="ajFijos">Gestionar recordatorios (${(P.D.fijos || []).length})</button>
+
+    <div class="titulo"><h2>Tus datos</h2></div>
+    ${hayCaudal ? `<button class="boton fantasma" id="ajImportar">Importar de Caudal otra vez</button>` : ''}
+    <button class="boton fantasma" id="ajExportar" style="margin-top:9px">Guardar una copia</button>
+
+    <div class="titulo"><h2>Revisión</h2></div>
+    <div class="sub">${fallos.length
+      ? '<span style="color:var(--gasto)">' + fallos.length + ' cosa' + (fallos.length === 1 ? '' : 's') + ' que revisar:</span><br>' + fallos.slice(0, 5).map(esc).join('<br>')
+      : 'Todo cuadra: sin duplicados, sin montos raros y las métricas suman lo que deben.'}</div>
+  `;
+  $('ajDias').onclick = e => {
+    const b = e.target.closest('[data-d]'); if(!b) return;
+    const d = Number(b.dataset.d);
+    const i = P.D.cfg.diasOficina.indexOf(d);
+    if(i >= 0) P.D.cfg.diasOficina.splice(i, 1); else P.D.cfg.diasOficina.push(d);
+    /* Cambiar los días de oficina reescribe el contexto de todo
+       el historial: si no, lo viejo quedaría clasificado con la
+       regla antigua y las estadísticas mezclarían dos criterios. */
+    P.D.movs.forEach(m => { m.ctx = P.contextoDe(m.fecha); });
+    P.guardarYa(); b.classList.toggle('on'); pintarTodo(); vibrar(8);
+  };
+  $('ajFijos').onclick = () => { cerrar(); setTimeout(abrirFijos, 300); };
+  const imp = $('ajImportar');
+  if(imp) imp.onclick = () => {
+    const r = P.importarDeCaudal();
+    decir(r.ok ? `Traje ${r.traidos} movimientos` : r.motivo, 4000);
+    cerrar(); pintarTodo();
+  };
+  $('ajExportar').onclick = exportar;
+  abrir('hAjustes');
+};
+
+async function exportar(){
+  const txt = JSON.stringify(P.D, null, 1);
+  const nombre = `Pulso_${P.hoy()}.json`;
+
+  /* Dentro de la app no hay descarga de navegador: el archivo se
+     escribe en Documentos y se abre el menú de compartir, que es
+     de donde él puede mandárselo a sí mismo. En el navegador, la
+     descarga de siempre. */
+  const FS = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Filesystem;
+  const SH = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Share;
+  if(FS && FS.writeFile){
+    try{
+      const r = await FS.writeFile({path:nombre, data:txt, directory:'DOCUMENTS', encoding:'utf8'});
+      if(SH && SH.share && r && r.uri){
+        try{ await SH.share({title:'Copia de Pulso', url:r.uri}); }catch(e){ /* si cancela, el archivo ya quedó */ }
+      }
+      decir('Guardado en Documentos como ' + nombre, 4500);
+      return;
+    }catch(e){ /* sigue por el camino del navegador */ }
+  }
+  try{
+    const b = new Blob([txt], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = nombre;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+    decir('Copia guardada');
+  }catch(e){ decir('No pude guardar la copia'); }
+}
+
+/* ==========================================================
+   PUENTE CON ANDROID
+   El lector de notificaciones del teléfono deja los cobros
+   capturados; Pulso los recoge y los pone a confirmar.
+   ========================================================== */
+function nativo(){
+  try{ return (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.CaudalNativo) || null; }
+  catch(e){ return null; }
+}
+async function recogerPendientes(silencioso){
+  const N = nativo();
+  if(!N || !N.obtenerPendientes) return;
+  let r = null;
+  try{ r = await N.obtenerPendientes(); }catch(e){ return; }
+
+  /* El plugin devuelve { cola, acceso }. Si el permiso de leer
+     notificaciones no está concedido no va a llegar nada nunca, y
+     eso hay que decirlo: una app que no captura y no avisa de por
+     qué es peor que una que no captura. */
+  accesoLector = !!(r && r.acceso);
+  const lista = (r && r.cola) || [];
+  if(!lista.length) return;
+
+  const yaHay = new Set([...(P.D.pend || []).map(x => x.huella),
+                         ...P.D.movs.map(m => m.huella)].filter(Boolean));
+  let nuevos = 0;
+  lista.forEach(x => {
+    if(x.huella && yaHay.has(x.huella)) return;
+    yaHay.add(x.huella);
+    P.D.pend.push(x); nuevos++;
+  });
+  if(nuevos){
+    P.guardarYa(); pintarCabecera();
+    if(!silencioso) decir(`${nuevos} ${nuevos === 1 ? 'cobro nuevo' : 'cobros nuevos'} por confirmar`);
+  }
+}
+
+/* Avisarle al teléfono qué cobros ya se resolvieron, para que los
+   saque de su cola. Sin esto vuelven en cada apertura, para
+   siempre, aunque ya estén registrados. */
+async function soltarEnTelefono(ids){
+  const N = nativo();
+  if(!N || !N.marcarProcesados || !ids.length) return;
+  try{ await N.marcarProcesados({ids}); }catch(e){ /* se reintenta la próxima */ }
+}
+
+/* ==========================================================
+   NAVEGACIÓN Y ARRANQUE
+   ========================================================== */
+function irA(v){
+  vistaSel = v;
+  ['mes','movs','tarjeta','stats'].forEach(x => $('v-' + x).classList.toggle('on', x === v));
+  /* La tarjeta no se mira por meses: lleva su propio corte. Dejar
+     ahí la tira de meses invita a tocarla esperando que cambie
+     algo que no cambia. */
+  $('meses').classList.toggle('oculto', v === 'tarjeta');
+  [...document.querySelectorAll('.barra button')].forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  window.scrollTo({top:0, behavior:'instant'});
+  pintarVista();
+}
+document.querySelector('.barra').onclick = e => {
+  const b = e.target.closest('[data-v]'); if(!b) return;
+  irA(b.dataset.v); vibrar(8);
+};
+
+function pintarVista(){
+  if(vistaSel === 'mes') pintarMes();
+  else if(vistaSel === 'movs'){ pintarFiltroCuenta(); pintarMovs(); }
+  else if(vistaSel === 'tarjeta') pintarTarjeta();
+  else if(vistaSel === 'stats') pintarStats();
+}
+function pintarTodo(){
+  pintarCabecera(); pintarMeses(); pintarVista();
+}
+
+/* esc, fmt, hoy y demás vienen de pulso-motor.js: los dos archivos
+   comparten el ámbito global, así que redeclararlos rompe la carga. */
+
+function arrancar(){
+  P.cargar();
+
+  /* Primera vez: si hay datos de Caudal en este teléfono, se
+     traen solos los gastos y pagos. Así la app abre con
+     estadísticas en vez de una pantalla vacía. */
+  if(!P.D.cfg.importado && !P.D.movs.length && P.leerCaudal()){
+    const r = P.importarDeCaudal();
+    if(r.ok && r.traidos) setTimeout(() =>
+      decir(`Traje ${r.traidos} gastos y pagos de Caudal, de ${r.meses} meses`, 5000), 900);
+  }
+
+  mesSel = P.mesHoy();
+  pintarTodo();
+  recogerPendientes(true);
+
+  document.addEventListener('visibilitychange', () => {
+    if(!document.hidden){ recogerPendientes(true); pintarCabecera(); }
+  });
+}
+
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arrancar);
+else arrancar();
+
+$('btnMas').onclick = () => abrirMov(null);
