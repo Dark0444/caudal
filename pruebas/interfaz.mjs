@@ -523,63 +523,71 @@ await seccion('11. COMPROBACIÓN INTERNA', async () => {
     await p.cerrarCtx();
 });
 
-/* ---------- 12. La baraja del mes ----------
-   La pantalla del mes son seis cartas que se pasan con el dedo.
-   Lo que se puede romper: que una carta no exista, que la pestaña
-   no siga al dedo, que tocar la pestaña no lleve a su carta, o que
-   deslizar se cuele en el historial y el gesto de atrás deje de
-   servir para volver de pestaña. */
-console.log('\n12. LA BARAJA DEL MES\n');
-await seccion('12. LA BARAJA DEL MES', async () => {
+/* ---------- 12. Las cinco pestañas de abajo ----------
+   Antes el mes era una baraja que se pasaba con el dedo. En su
+   teléfono el gesto no respondía, así que solo veía la primera
+   carta y el rediseño entero era invisible. Ahora cada grupo tiene
+   su pestaña: lo que se prueba es que las cinco existan, que cada
+   una abra lo suyo y que el gesto de atrás siga sirviendo. */
+console.log('\n12. LAS CINCO PESTAÑAS DE ABAJO\n');
+await seccion('12. LAS CINCO PESTAÑAS DE ABAJO', async () => {
   const p = await pagina();
-  const CARTAS = ['gasto','rubros','ritmo','dinero','comercios','tc'];
+  const VISTAS = ['mes','gastos','movs','tarjeta','stats'];
 
-  const hay = await mirar(p, c => c.map(x => !!document.getElementById('c-' + x)), CARTAS);
-  ok(Array.isArray(hay) && hay.every(Boolean), 'están las seis cartas',
-     Array.isArray(hay) ? hay.filter(Boolean).length + ' de 6' : 'no se pudo leer');
+  const n = await contar(p, '.barra [data-v]');
+  ok(n === 5, 'la barra de abajo tiene cinco pestañas', n + ' pestañas');
 
-  const tabs = await contar(p, '#deckTabs .deck-tab');
-  ok(tabs === CARTAS.length, 'una pestaña por carta', tabs + ' pestañas');
-
-  /* Tocar cada pestaña tiene que llevar a SU carta y marcarla. */
+  /* Cada pestaña abre SU vista y se queda marcada. */
   const fallas = [];
-  for(let i = 0; i < CARTAS.length; i++){
-    await clic(p, `#deckTabs .deck-tab:nth-child(${i + 1})`, 650);
-    const e = await mirar(p, n => {
-      const d = document.getElementById('deck');
-      const c = d.children[n];
-      const r = c.getBoundingClientRect(), rd = d.getBoundingClientRect();
-      return {visible: r.left < rd.right - 40 && r.right > rd.left + 40,
-              marcada: document.querySelectorAll('#deckTabs .deck-tab')[n].classList.contains('on')};
-    }, i);
-    if(!e.visible) fallas.push(CARTAS[i] + ': la carta no se ve');
-    if(!e.marcada) fallas.push(CARTAS[i] + ': la pestaña no queda marcada');
+  for(const v of VISTAS){
+    await clic(p, `.barra [data-v="${v}"]`, 480);
+    const e = await mirar(p, x => ({
+      abierta: (document.querySelector('.vista.on') || {}).id,
+      marcada: document.querySelector(`.barra [data-v="${x}"]`).classList.contains('on'),
+      marcadas: document.querySelectorAll('.barra button.on').length,
+    }), v);
+    if(e.abierta !== 'v-' + v) fallas.push(`${v}: abrió ${e.abierta}`);
+    if(!e.marcada) fallas.push(`${v}: no queda marcada`);
+    if(e.marcadas !== 1) fallas.push(`${v}: ${e.marcadas} pestañas marcadas a la vez`);
   }
-  ok(fallas.length === 0, 'cada pestaña lleva a su carta y queda marcada',
-     fallas.length ? fallas.join(' · ') : 'las 6');
+  ok(fallas.length === 0, 'cada pestaña abre la suya y solo esa queda marcada',
+     fallas.length ? fallas.join(' · ') : 'las 5');
 
-  /* Deslizar con el dedo: la pestaña tiene que seguirlo sola. */
-  await mirar(p, () => {
-    const d = document.getElementById('deck');
-    d.scrollTo({left: d.children[1].offsetLeft, behavior:'instant'});
-  });
-  await p.waitForTimeout(400);
-  const sigue = await mirar(p, () =>
-    [...document.querySelectorAll('#deckTabs .deck-tab')].findIndex(t => t.classList.contains('on')));
-  ok(sigue === 1, 'al deslizar, la pestaña sigue al dedo', 'quedó en la ' + sigue);
+  /* Las etiquetas no se pueden cortar: cinco columnas aprietan. */
+  for(const w of [320, 360, 412]){
+    const q = await pagina({viewport:{width:w, height:880}});
+    const cortadas = await mirar(q, () =>
+      [...document.querySelectorAll('.barra button')]
+        .filter(b => b.scrollWidth > b.clientWidth + 1)
+        .map(b => b.textContent.trim()));
+    ok(Array.isArray(cortadas) && cortadas.length === 0,
+       `las cinco etiquetas caben a ${w}px`,
+       Array.isArray(cortadas) && cortadas.length ? 'cortada: ' + cortadas.join(', ') : 'todas');
+    await q.cerrarCtx();
+  }
 
-  /* Pasar carta NO es navegar: no debe entrar en el historial, o el
-     gesto de atrás se gastaría deshaciendo deslizamientos. */
-  await clic(p, '.barra [data-v="movs"]', 500);
+  /* Y el gesto de atrás sigue deshaciendo el cambio de pestaña. */
+  await clic(p, '.barra [data-v="mes"]', 400);
+  await clic(p, '.barra [data-v="gastos"]', 450);
   await atrasGesto(p);
   const vuelta = await mirar(p, () => (document.querySelector('.vista.on') || {}).id);
-  ok(vuelta === 'v-mes', 'deslizar no se mete en el historial: atrás vuelve al mes', vuelta);
+  ok(vuelta === 'v-mes', 'el gesto de atrás vuelve a la pestaña anterior', vuelta);
 
-  /* El botón de la última carta lleva a la vista Tarjeta. */
-  await clic(p, '#deckTabs .deck-tab:nth-child(6)', 600);
-  await clic(p, '#irTarjeta', 600);
-  const enTc = await mirar(p, () => (document.querySelector('.vista.on') || {}).id);
-  ok(enTc === 'v-tarjeta', '"Ver la tarjeta" abre la tarjeta', enTc);
+  /* Nada que deslizar: ya no debe quedar ningún carril horizontal
+     en las vistas, que es lo que no le respondía. */
+  const carriles = await mirar(p, () => {
+    const malos = [];
+    document.querySelectorAll('.vista').forEach(v => {
+      v.querySelectorAll('*').forEach(el => {
+        const o = getComputedStyle(el).overflowX;
+        if((o === 'auto' || o === 'scroll') && el.scrollWidth > el.clientWidth + 4)
+          malos.push(el.id || el.className);
+      });
+    });
+    return [...new Set(malos)];
+  });
+  ok(carriles.length === 0, 'no quedó nada que haya que deslizar de lado',
+     carriles.length ? carriles.join(', ') : 'ninguno');
 
   ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
   await p.cerrarCtx();
@@ -593,8 +601,11 @@ console.log('\n13. NO SE PERDIÓ NINGÚN DATO\n');
 await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
   const p = await pagina();
   const DEBEN = ['Promedio por día','Días que gastaste','Día más caro','Gastado',
-                 'Enviado','Pagos a la tarjeta','Te sobró','oficina','descanso'];
-  const texto = await mirar(p, () => document.getElementById('v-mes').innerText);
+                 'Enviado','Pagos a la tarjeta','Te sobró','oficina','descanso',
+                 'En qué se te va','Dónde más gastas'];
+  /* El mes vive repartido en tres pestañas: hay que mirarlas todas. */
+  const texto = await mirar(p, () => ['v-mes','v-gastos','v-stats']
+    .map(v => document.getElementById(v).innerText).join('\n'));
   const faltan = DEBEN.filter(k => !String(texto).toLowerCase().includes(k.toLowerCase()));
   ok(faltan.length === 0, 'siguen todas las cifras de la pantalla vieja',
      faltan.length ? 'falta: ' + faltan.join(', ') : DEBEN.length + ' de ' + DEBEN.length);
@@ -628,9 +639,12 @@ await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
      'la barra de entró y salió reparte el 100%', flujo.suma + '%');
 
   /* Las barras de proporción tienen que medirse: si son <span> sin
-     display:block la altura se ignora y quedan invisibles. */
+     display:block la altura se ignora y quedan invisibles. Se miran
+     en la pestaña Gastos, que es donde viven; una vista escondida
+     mide cero y la prueba mentiría. */
+  await clic(p, '.barra [data-v="gastos"]', 550);
   const barras = await mirar(p, () => {
-    const b = [...document.querySelectorAll('.cat-barra')];
+    const b = [...document.querySelectorAll('.vista.on .cat-barra')];
     const planas = b.filter(x => x.getBoundingClientRect().height < 2).length;
     return {total: b.length, planas};
   });
@@ -641,7 +655,7 @@ await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
      cuatro letras ("CLICK CHIMALTENANGO" → "CLIC"). No es el corte
      normal con puntos: es la fila mal armada. Se caza midiendo que
      el nombre tenga de verdad sitio en su fila. */
-  await clic(p, '#deckTabs .deck-tab:nth-child(6)', 600);
+  await clic(p, '.barra [data-v="tarjeta"]', 600);
   const aplastados = await mirar(p, () => {
     const malos = [];
     document.querySelectorAll('.vista.on .cat-fila').forEach(f => {
@@ -655,6 +669,29 @@ await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
   ok(aplastados.length === 0, 'ningún nombre queda aplastado en su fila',
      aplastados.length ? aplastados.join(' · ') : 'todos con sitio');
 
+  /* Un nombre largo tiene que cortarse con puntos, no pisar el
+     monto: text-overflow no hace nada sobre un contenedor flex, y
+     así "MCDONALDS LAS HUERTAS ANTSACAPÁN" se iba encima de la
+     cifra. Se comprueba en todas las pestañas que llevan listas. */
+  const encimados = [];
+  for(const v of ['gastos','tarjeta','stats']){
+    await clic(p, `.barra [data-v="${v}"]`, 550);
+    const malos = await mirar(p, vista => {
+      const out = [];
+      document.querySelectorAll('.vista.on .cat-fila').forEach(f => {
+        const n = f.querySelector('.cat-cuerpo .n'), m = f.querySelector('.cat-monto');
+        if(!n || !m) return;
+        const rn = n.getBoundingClientRect(), rm = m.getBoundingClientRect();
+        if(rn.right > rm.left + 1)
+          out.push(vista + ': "' + n.textContent.trim().slice(0,20) + '"');
+      });
+      return out;
+    }, v);
+    if(Array.isArray(malos)) encimados.push(...malos);
+  }
+  ok(encimados.length === 0, 'ningún nombre largo se monta sobre el monto',
+     encimados.length ? encimados.slice(0,3).join(' · ') : 'todos se cortan bien');
+
   ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
   await p.cerrarCtx();
 });
@@ -667,8 +704,9 @@ console.log('\n14. NO SE PERDIÓ NINGÚN CONTROL\n');
 await seccion('14. NO SE PERDIÓ NINGÚN CONTROL', async () => {
   const p = await pagina();
   const FIJOS = ['btnPend','btnAjustes','btnMas','meses','buscar','filtroTipo','filtroCuenta',
-                 'movsLista','catsLista','comerciosLista','verTodasCats','deck','deckTabs',
-                 'irTarjeta','tcDatos','tcCuotas','tcMovs','btnCuotas','btnCorte',
+                 'movsLista','catsLista','comerciosLista','verTodasCats',
+                 'tcDatos','tcCuotas','tcMovs','tcUso','tcUsoPie','btnCuotas','btnCorte',
+                 'flujoBar','ritmoSemana','repartoBar','apGasto','apRitmo','apDinero',
                  'statMeses','statCtx','statSemana','statCats','statDatos','pulsoSvg','pulsoSel',
                  'hMov','hPend','hAjustes','hCorte','hCuotas','hImportar','hNuevaCuota','hFijos',
                  'mMonto','mComercio','mFecha','mCuentas','mTipo','mCats','mGuardar','mBorrar',

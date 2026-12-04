@@ -128,52 +128,21 @@ a{color:var(--senal)}
 @keyframes entra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 
 /* ==========================================================
-   LA BARAJA DEL MES
-   Cartas que se pasan con el dedo, una pregunta cada una.
-   Las pestañas de arriba dicen dónde estás y dejan saltar.
+   LAS CARTAS DEL MES
+   Una pregunta por carta, apiladas. Antes se pasaban con el dedo;
+   en su teléfono el gesto no respondía y solo veía la primera, así
+   que el rediseño entero era invisible. Ahora cada grupo vive en
+   su pestaña de abajo y no hay ningún gesto que aprender.
    ========================================================== */
-.deck-tabs{
-  display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;
-  margin:2px calc(-1 * var(--lado)) 11px;padding:0 var(--lado);
-}
-.deck-tabs::-webkit-scrollbar{display:none}
-/* Pestañas de texto subrayado, no pastillas: arriba ya hay una fila
-   de pastillas (los meses) y dos filas iguales que hacen cosas
-   distintas se confunden. */
-.deck-tab{
-  flex:none;padding:5px 2px 7px;
-  font-size:12.5px;font-weight:500;color:var(--texto-3);white-space:nowrap;
-  border-bottom:2px solid transparent;
-  transition:color .2s,border-color .2s;
-}
-.deck-tab + .deck-tab{margin-left:16px}
-.deck-tab.on{color:var(--texto);border-bottom-color:var(--senal);font-weight:700}
-
-.deck{
-  display:flex;gap:12px;
-  overflow-x:auto;scrollbar-width:none;
-  scroll-snap-type:x mandatory;
-  margin:0 calc(-1 * var(--lado));padding:0 var(--lado) 4px;
-  scroll-padding-left:var(--lado);
-  -webkit-overflow-scrolling:touch;
-  /* Que la baraja llene la pantalla: si las cartas quedan cortas,
-     abajo se abre un vacío negro que hace ver la app a medio
-     cargar. Todas miden lo mismo y llegan cerca de la barra. */
-  min-height:420px;
-  min-height:clamp(380px, calc(100vh - 290px), 680px);
-  min-height:clamp(380px, calc(100dvh - 290px), 680px);
-}
-.deck::-webkit-scrollbar{display:none}
-/* El asomo de la carta siguiente es lo que dice "esto se desliza". */
 .carta{
-  flex:0 0 calc(100% - 26px);
-  scroll-snap-align:start;scroll-snap-stop:always;
   background:var(--sup);border:1px solid var(--linea);
   border-radius:var(--r-g);
   padding:17px 16px 15px;
   display:flex;flex-direction:column;
   min-width:0;
 }
+.carta + .carta{margin-top:12px}
+.vista > .carta:first-child{margin-top:2px}
 .carta > h2{
   font-size:11.5px;font-weight:500;color:var(--texto-2);
   letter-spacing:.04em;text-transform:none;margin-bottom:10px;
@@ -188,17 +157,10 @@ a{color:var(--senal)}
   font-size:12px;color:var(--texto-2);
 }
 .carta .crece{flex:1}
-.carta-scroll{
-  flex:1;min-height:0;
-  overflow-y:auto;overscroll-behavior:contain;
-  margin:0 -2px;padding:0 2px;
-}
-.carta-scroll::-webkit-scrollbar{width:0}
-/* Pie de carta: los apoyos, pequeños y en fila, pegados abajo para
-   que todas las cartas tengan el mismo esqueleto. */
+/* Pie de carta: los apoyos, pequeños y en fila. */
 .apoyos{
   display:grid;grid-template-columns:1fr 1fr;gap:0;
-  margin-top:auto;padding-top:14px;border-top:1px solid var(--linea);
+  margin-top:16px;padding-top:14px;border-top:1px solid var(--linea);
 }
 .apoyos .dato{padding:11px 0 0}
 .apoyos .dato:nth-child(odd){border-right:1px solid var(--linea);padding-right:12px}
@@ -223,8 +185,7 @@ a{color:var(--senal)}
 /* Su semana de un vistazo: siete columnas, lunes a domingo. */
 .semana{
   display:grid;grid-template-columns:repeat(7,1fr);gap:6px;
-  align-items:end;margin-top:18px;
-  flex:1;min-height:84px;max-height:180px;
+  align-items:end;margin-top:18px;height:96px;
 }
 .semana div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:6px}
 .semana i{
@@ -243,9 +204,8 @@ a{color:var(--senal)}
    proporción, los apoyos dan la cifra— y así el número grande se
    queda solo arriba con aire alrededor. */
 .flujo{display:flex;height:22px;border-radius:11px;overflow:hidden;background:var(--sup-2);
-  margin-top:auto}
+  margin-top:20px}
 .flujo i{display:block;height:100%;transition:width .6s var(--salto)}
-.flujo + .apoyos{margin-top:16px}
 .punto-col{
   display:inline-block;width:7px;height:7px;border-radius:2px;
   margin-right:6px;vertical-align:1px;
@@ -265,10 +225,10 @@ a{color:var(--senal)}
    Un trazo por día del mes dentro de la primera carta. Los días
    sin gasto son línea plana; los días con gasto, una deflexión.
    Así el mes se lee de un vistazo como un latido. */
-/* El trazo crece con la carta: cuanto más alto, más se separa un
-   día caro de uno tranquilo, que es justo lo que se viene a ver. */
-.pulso{margin:13px 0 2px;position:relative;flex:1;display:flex;flex-direction:column;min-height:0}
-.pulso svg{display:block;width:100%;flex:1 1 0;min-height:78px;max-height:190px;overflow:visible}
+/* Un trazo alto separa mejor un día caro de uno tranquilo, que es
+   justo lo que se viene a ver. */
+.pulso{margin:14px 0 2px;position:relative}
+.pulso svg{display:block;width:100%;height:122px;overflow:visible}
 .pulso .base{stroke:var(--linea-2);stroke-width:1;fill:none}
 .pulso .trazo{
   stroke:var(--senal);stroke-width:2;fill:none;
@@ -328,10 +288,18 @@ a{color:var(--senal)}
    nombre se mete en la columna del icono y se corta a cuatro letras. */
 .cat-fila.sinico{grid-template-columns:1fr auto}
 .cat-cuerpo{min-width:0}
+/* El nombre va en su propio <b>: text-overflow no hace nada sobre
+   un contenedor flex, así que sin esto "MCDONALDS LAS HUERTAS
+   ANTSACAPÁN" se cortaba a cuchillo contra el monto, sin puntos.
+   El <b> encoge y pone los puntos; el "4 veces" nunca se corta. */
 .cat-cuerpo .n{font-size:13.5px;font-weight:500;display:flex;align-items:baseline;gap:7px;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cat-cuerpo .n em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.cat-cuerpo .n em{font-style:normal;font-size:11px;color:var(--texto-3);font-weight:400}
+  min-width:0}
+.cat-cuerpo .n > b{
+  font-weight:inherit;min-width:0;flex:0 1 auto;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.cat-cuerpo .n em{font-style:normal;font-size:11px;color:var(--texto-3);font-weight:400;
+  white-space:nowrap;flex:none}
 /* display:block es obligatorio: es un <span>, y a un elemento en
    línea no se le aplica la altura. Sin esto la barra mide cero y
    la proporción —que es justo para lo que está— no se ve nunca. */
@@ -401,15 +369,16 @@ a{color:var(--senal)}
 /* ---------- Barra inferior ---------- */
 .barra{
   position:fixed;left:0;right:0;bottom:0;z-index:40;
-  display:grid;grid-template-columns:repeat(4,1fr);
-  padding:9px var(--lado) calc(9px + var(--piso));
+  display:grid;grid-template-columns:repeat(5,1fr);
+  padding:9px 6px calc(9px + var(--piso));
   background:color-mix(in srgb, var(--fondo) 93%, transparent);
   backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
   border-top:1px solid var(--linea);
 }
 .barra button{
   display:flex;flex-direction:column;align-items:center;gap:4px;
-  font-size:10px;font-weight:500;color:var(--texto-3);padding:4px 0;
+  font-size:9.5px;font-weight:500;color:var(--texto-3);padding:4px 1px;
+  min-width:0;white-space:nowrap;
   transition:color .18s;
 }
 .barra button .g{width:21px;height:21px;display:block;opacity:.6;transition:opacity .18s}

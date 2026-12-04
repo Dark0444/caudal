@@ -280,7 +280,7 @@ function pintarCats(r){
     return `<button class="cat-fila" data-cat="${f.k}">
       <span class="cat-ico" style="background:${tenue(f.c.c)};color:${f.c.c}">${f.c.g}</span>
       <span class="cat-cuerpo">
-        <span class="n">${f.c.n}<em>${cuantos} ${cuantos === 1 ? 'vez' : 'veces'}</em></span>
+        <span class="n"><b>${f.c.n}</b><em>${cuantos} ${cuantos === 1 ? 'vez' : 'veces'}</em></span>
         <span class="cat-barra"><i style="width:${(f.v / tope * 100).toFixed(1)}%;background:${f.c.c}"></i></span>
       </span>
       <span class="cat-monto cif">${P.fmt(f.v)}<em>${pct.toFixed(0)}%</em></span>
@@ -386,63 +386,9 @@ function pintarDatos(r, c){
     apoyo('Pagos a la tarjeta', P.fmt(r.totalPagos), 'no cuentan como gasto', CP) +
     apoyo(r.queda >= 0 ? 'Te sobró' : 'Te faltó', P.fmt(Math.abs(r.queda)),
           'entró menos lo que salió', r.queda >= 0 ? CS : 'var(--gasto)');
-
-  /* --- Carta 6: un vistazo a la tarjeta --- */
-  pintarTcEnMes();
 }
 
-/* El resumen de la tarjeta dentro de la baraja del mes. Es la misma
-   verdad que pinta la vista Tarjeta; aquí solo lo esencial. */
-function pintarTcEnMes(){
-  const t = P.estadoTarjeta();
-  if(!t){
-    $('mesTcDeuda').textContent = '—';
-    $('mesTcPie').innerHTML = '<span>no tienes una tarjeta configurada</span>';
-    $('apTc').innerHTML = '';
-    return;
-  }
-  $('mesTcDeuda').textContent = P.fmt(t.estimado);
-  const pie = [];
-  if(t.alCorriente){
-    pie.push('<span class="delta baja">al día</span>');
-    pie.push(`<span>nada que pagar${t.proxCorte ? ' · corta el ' + P.fechaLarga(t.proxCorte) : ''}</span>`);
-  }else{
-    pie.push(`<span class="delta sube">paga ${P.fmt(t.aPagar)}</span>`);
-    if(t.fechaPago) pie.push(`<span>${t.pagoEstimado ? 'hacia el' : 'antes del'} ${P.fechaLarga(t.fechaPago)}</span>`);
-  }
-  $('mesTcPie').innerHTML = pie.join('');
 
-  /* Cuánto del límite llevas usado. */
-  const pct = t.limite > 0 ? Math.min(100, t.usado * 100) : 0;
-  $('tcUso').firstElementChild.style.cssText =
-    `width:${pct.toFixed(1)}%;background:${pct >= 80 ? 'var(--gasto)' : 'var(--senal)'}`;
-  $('tcUsoPie').innerHTML = t.limite > 0
-    ? `<span>usado <b>${P.fmt(t.estimado)}</b> de ${P.fmt0(t.limite)}</span>` +
-      `<span style="color:var(--texto-3)">${pct.toFixed(0)}% del límite</span>`
-    : '<span>sin límite registrado</span>';
-
-  /* Las cuotas vivas, con los puntitos de cuántas llevas. */
-  $('mesTcCuotas').innerHTML = !t.cuotas.length
-    ? '<div class="vacio" style="padding:26px 10px">Sin cuotas activas.</div>'
-    : t.cuotas.map(q => {
-        const pips = Array.from({length: Math.min(q.total, 18)},
-          (_, i) => `<i class="${i < q.pagadas ? 'lleno' : ''}"></i>`).join('');
-        return `<div class="cat-fila sinico">
-          <span class="cat-cuerpo">
-            <span class="n">${esc(q.nombre)}<em>${P.fmt(q.monto)} al mes</em></span>
-            <span class="pips">${pips}</span>
-          </span>
-          <span class="cat-monto cif">${P.fmt(q.restante)}<em>${
-            q.listo ? 'pagada' : q.pagadas + ' de ' + q.total}</em></span>
-        </div>`;
-      }).join('');
-
-  $('apTc').innerHTML =
-    apoyo('Disponible', P.fmt(t.disponible),
-          t.limite ? `${((1 - t.usado) * 100).toFixed(0)}% de ${P.fmt0(t.limite)}` : '') +
-    apoyo('Falta en cuotas', P.fmt(t.comprometido),
-          t.comprometido > 0 ? 'se irá cobrando mes a mes' : 'no tienes cuotas activas');
-}
 
 /* ---------- Comercios ---------- */
 function pintarComercios(r){
@@ -453,7 +399,7 @@ function pintarComercios(r){
     <div class="cat-fila">
       <span class="cat-ico" style="background:var(--sup-2);color:var(--texto-2)">${esc(f.nombre.charAt(0))}</span>
       <span class="cat-cuerpo">
-        <span class="n">${esc(f.nombre)}<em>${f.veces} ${f.veces === 1 ? 'vez' : 'veces'}</em></span>
+        <span class="n"><b>${esc(f.nombre)}</b><em>${f.veces} ${f.veces === 1 ? 'vez' : 'veces'}</em></span>
         <span class="cat-barra"><i style="width:${(f.total / tope * 100).toFixed(1)}%;background:var(--texto-3)"></i></span>
       </span>
       <span class="cat-monto cif">${P.fmt(f.total)}</span>
@@ -467,7 +413,7 @@ function pintarFijos(){
   $('fijosBloque').innerHTML = `<div class="titulo"><h2>Te toca pagar</h2><button class="acc" id="verFijos">gestionar</button></div>` +
     f.map(x => `<div class="cat-fila">
       <span class="cat-ico" style="background:${tenue('var(--senal)')};color:var(--senal)">📌</span>
-      <span class="cat-cuerpo"><span class="n">${esc(x.nombre)}<em>${
+      <span class="cat-cuerpo"><span class="n"><b>${esc(x.nombre)}</b><em>${
         x.faltan < 0 ? 'se pasó por ' + (-x.faltan) + ' días' :
         x.faltan === 0 ? 'hoy' : 'en ' + x.faltan + ' días'}</em></span></span>
       <span class="cat-monto cif">${x.monto ? P.fmt(x.monto) : ''}</span>
@@ -580,6 +526,16 @@ function pintarTarjeta(){
   }
   $('tcPie').innerHTML = pie.join('');
 
+  /* Cuánto del límite llevas usado, antes de la tabla de cifras:
+     es la pregunta que se hace al abrir esta pestaña. */
+  const pctUso = t.limite > 0 ? Math.min(100, t.usado * 100) : 0;
+  $('tcUso').firstElementChild.style.cssText =
+    `width:${pctUso.toFixed(1)}%;background:${pctUso >= 80 ? 'var(--gasto)' : 'var(--senal)'}`;
+  $('tcUsoPie').innerHTML = t.limite > 0
+    ? `<span>usado <b>${P.fmt(t.estimado)}</b> de ${P.fmt0(t.limite)}</span>` +
+      `<span style="color:var(--texto-3)">${pctUso.toFixed(0)}% del límite</span>`
+    : '<span>sin límite registrado</span>';
+
   const d = [
     ['Disponible', P.fmt(t.disponible), `${((1 - t.usado) * 100).toFixed(0)}% de ${P.fmt0(t.limite)}`],
     ['Crédito usado', P.fmt(t.estimado), t.flotante > 0 ? `incluye ${P.fmt(t.flotante)} flotante` : 'del límite'],
@@ -607,15 +563,18 @@ function pintarTarjeta(){
   if(!t.cuotas.length){
     $('tcCuotas').innerHTML = `<div class="vacio">Sin cuotas activas.</div>`;
   }else{
+    /* Puntitos en vez de una barra continua: las cuotas se cuentan,
+       no se miden, y así se ve de un vistazo cuántas faltan. */
     $('tcCuotas').innerHTML = t.cuotas.map(q => {
-      const pct = q.total > 0 ? (q.pagadas / q.total) * 100 : 0;
-      return `<div class="cat-fila">
-        <span class="cat-ico" style="background:${tenue('var(--senal)')};color:var(--senal)">📆</span>
+      const pips = Array.from({length: Math.min(q.total, 18)},
+        (_, i) => `<i class="${i < q.pagadas ? 'lleno' : ''}"></i>`).join('');
+      return `<div class="cat-fila sinico">
         <span class="cat-cuerpo">
-          <span class="n">${esc(q.nombre)}<em>${q.pagadas} de ${q.total} · ${P.fmt(q.monto)} al mes</em></span>
-          <span class="cat-barra"><i style="width:${pct.toFixed(1)}%;background:var(--senal)"></i></span>
+          <span class="n"><b>${esc(q.nombre)}</b><em>${P.fmt(q.monto)} al mes</em></span>
+          <span class="pips">${pips}</span>
         </span>
-        <span class="cat-monto cif">${P.fmt(q.restante)}<em>${q.listo ? 'pagada' : 'faltan ' + q.faltan}</em></span>
+        <span class="cat-monto cif">${P.fmt(q.restante)}<em>${
+          q.listo ? 'pagada' : q.pagadas + ' de ' + q.total}</em></span>
       </div>`;
     }).join('');
   }
@@ -638,7 +597,7 @@ function barrasHoriz(filas, color){
     <div class="cat-fila">
       <span class="cat-ico" style="background:${tenue(f.color || color)};color:${f.color || color}">${f.g || ''}</span>
       <span class="cat-cuerpo">
-        <span class="n">${esc(f.n)}${f.sub ? `<em>${esc(f.sub)}</em>` : ''}</span>
+        <span class="n"><b>${esc(f.n)}</b>${f.sub ? `<em>${esc(f.sub)}</em>` : ''}</span>
         <span class="cat-barra"><i style="width:${(f.v / tope * 100).toFixed(1)}%;background:${f.color || color}"></i></span>
       </span>
       <span class="cat-monto cif">${P.fmt(f.v)}</span>
@@ -1059,7 +1018,7 @@ function pintarImpPrevia(){
     <div class="sub" style="margin-bottom:12px">Compara estos dos con los totales que trae el PDF. Si cuadran, no se perdió nada.</div>
     <div class="cats">${Object.entries(porTipo).sort((a,b) => b[1]-a[1]).map(([t, v]) => `
       <div class="cat-fila"><span class="cat-ico" style="background:${tenue('var(--texto-3)')};color:var(--texto-3)"></span>
-        <span class="cat-cuerpo"><span class="n">${nom[t] || t}<em>${
+        <span class="cat-cuerpo"><span class="n"><b>${nom[t] || t}</b><em>${
           r.filas.filter(f => f.tipo === t).length}</em></span></span>
         <span class="cat-monto cif">${P.fmt(v)}</span></div>`).join('')}</div>
     ${choque ? `
@@ -1304,7 +1263,7 @@ function irA(v){
 }
 function mostrarVista(v){
   vistaSel = v;
-  ['mes','movs','tarjeta','stats'].forEach(x => $('v-' + x).classList.toggle('on', x === v));
+  ['mes','gastos','movs','tarjeta','stats'].forEach(x => $('v-' + x).classList.toggle('on', x === v));
   /* La tarjeta no se mira por meses: lleva su propio corte. Dejar
      ahí la tira de meses invita a tocarla esperando que cambie
      algo que no cambia. */
@@ -1318,53 +1277,16 @@ document.querySelector('.barra').onclick = e => {
   irA(b.dataset.v); vibrar(8);
 };
 
-/* ---------- La baraja del mes ----------
-   Las cartas se pasan con el dedo y las pestañas van siguiendo.
-   Tocar una pestaña lleva a su carta. Pasar carta no entra en el
-   historial a propósito: el gesto de atrás es para salir de una
-   hoja o cambiar de pestaña, no para deshacer un deslizamiento. */
-function cartaVisible(){
-  const d = $('deck'), cartas = [...d.children];
-  if(!cartas.length) return 0;
-  /* La que más cerca esté del borde izquierdo del carril. */
-  let mejor = 0, dist = Infinity;
-  cartas.forEach((c, i) => {
-    const v = Math.abs(c.offsetLeft - d.scrollLeft);
-    if(v < dist){ dist = v; mejor = i; }
-  });
-  return mejor;
-}
-function marcarPestana(){
-  const i = cartaVisible();
-  const tabs = [...$('deckTabs').children];
-  tabs.forEach((t, n) => t.classList.toggle('on', n === i));
-  /* Si la pestaña activa se salió de vista, acercarla. */
-  const t = tabs[i];
-  if(t) t.scrollIntoView({block:'nearest', inline:'nearest', behavior:'smooth'});
-}
-function irACarta(i){
-  const d = $('deck'), c = d.children[i];
-  if(!c) return;
-  d.scrollTo({left: c.offsetLeft, behavior:'smooth'});
-  /* No esperamos al scroll: la pestaña responde al toque al instante. */
-  [...$('deckTabs').children].forEach((t, n) => t.classList.toggle('on', n === i));
-}
-$('deckTabs').onclick = e => {
-  const b = e.target.closest('[data-c]'); if(!b) return;
-  irACarta([...$('deckTabs').children].indexOf(b)); vibrar(6);
-};
-let relojDeck = null;
-$('deck').addEventListener('scroll', () => {
-  clearTimeout(relojDeck);
-  relojDeck = setTimeout(marcarPestana, 70);
-}, {passive:true});
-$('irTarjeta').onclick = () => { irA('tarjeta'); vibrar(8); };
+
 
 function pintarVista(){
-  if(vistaSel === 'mes') pintarMes();
+  /* pintarMes() llena el resumen, los gastos y el bloque de "entró
+     y salió" de Números: son el mismo cálculo del mes, repartido en
+     tres pestañas. Es barato, así que se repinta entero. */
+  if(vistaSel === 'mes' || vistaSel === 'gastos') pintarMes();
   else if(vistaSel === 'movs'){ pintarFiltroCuenta(); pintarMovs(); }
   else if(vistaSel === 'tarjeta') pintarTarjeta();
-  else if(vistaSel === 'stats') pintarStats();
+  else if(vistaSel === 'stats'){ pintarMes(); pintarStats(); }
 }
 function pintarTodo(){
   pintarCabecera(); pintarMeses(); pintarVista();

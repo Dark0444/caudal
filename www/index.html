@@ -21,95 +21,61 @@
   <div class="meses" id="meses"></div>
 </header>
 
-<!-- ===================== MES =====================
-     Una baraja: cada carta responde UNA pregunta y se pasa con
-     el dedo. Las pestañas de arriba dicen dónde estás. -->
+<!-- =================== RESUMEN ===================
+     Sin baraja ni deslizamientos: cada bloque del mes vive en su
+     propia pestaña de abajo, y se llega a todo con un toque. -->
 <section class="vista on" id="v-mes">
 
-  <div class="deck-tabs" id="deckTabs">
-    <button class="deck-tab on" data-c="gasto">Lo que llevas</button>
-    <button class="deck-tab" data-c="rubros">En qué se va</button>
-    <button class="deck-tab" data-c="ritmo">Oficina</button>
-    <button class="deck-tab" data-c="dinero">Entró y salió</button>
-    <button class="deck-tab" data-c="comercios">Dónde gastas</button>
-    <button class="deck-tab" data-c="tc">Tarjeta</button>
-  </div>
+  <article class="carta" id="c-gasto">
+    <h2 id="mesRotulo">Llevas gastado</h2>
+    <span class="grande cif" id="mesTotal">Q 0.00</span>
+    <div class="bajo" id="mesPie"></div>
 
-  <div class="deck" id="deck">
-
-    <!-- 1 · Lo que llevas gastado ------------------------------ -->
-    <article class="carta" id="c-gasto" data-c="gasto">
-      <h2 id="mesRotulo">Llevas gastado</h2>
-      <span class="grande cif" id="mesTotal">Q 0.00</span>
-      <div class="bajo" id="mesPie"></div>
-
-      <div class="pulso">
-        <svg id="pulsoSvg" viewBox="0 0 320 92" preserveAspectRatio="none" aria-label="Gasto por día"></svg>
-        <div class="pulso-pie"><span id="pulsoIni"></span><span id="pulsoFin"></span></div>
-        <div class="pulso-leyenda">
-          <span><i style="background:var(--senal)"></i>gasto del día</span>
-          <span><i style="background:var(--trabajo);opacity:.6"></i>oficina</span>
-        </div>
-        <div class="pulso-sel" id="pulsoSel"></div>
+    <div class="pulso">
+      <svg id="pulsoSvg" viewBox="0 0 320 92" preserveAspectRatio="none" aria-label="Gasto por día"></svg>
+      <div class="pulso-pie"><span id="pulsoIni"></span><span id="pulsoFin"></span></div>
+      <div class="pulso-leyenda">
+        <span><i style="background:var(--senal)"></i>gasto del día</span>
+        <span><i style="background:var(--trabajo);opacity:.6"></i>oficina</span>
       </div>
+      <div class="pulso-sel" id="pulsoSel"></div>
+    </div>
 
-      <div class="apoyos" id="apGasto"></div>
-    </article>
+    <div class="apoyos" id="apGasto"></div>
+  </article>
 
-    <!-- 2 · En qué se te va ------------------------------------ -->
-    <article class="carta" id="c-rubros" data-c="rubros">
-      <h2>En qué se te va<button class="acc" id="verTodasCats"
-          style="float:right;font-size:12px;color:var(--senal);font-weight:500">ver todo</button></h2>
-      <div class="carta-scroll"><div class="cats" id="catsLista"></div></div>
-    </article>
-
-    <!-- 3 · Oficina y descanso --------------------------------- -->
-    <article class="carta" id="c-ritmo" data-c="ritmo">
-      <h2>De oficina y de descanso</h2>
-      <span class="grande cif" id="ritmoOficina">Q 0.00</span>
-      <div class="bajo"><span id="ritmoPie">se te va yendo en días de trabajo</span></div>
-      <div class="reparto" id="repartoBar"><i></i><i></i></div>
-      <div class="reparto-pie">
-        <span><i style="background:var(--trabajo)"></i>oficina <b id="repOfi">—</b></span>
-        <span><i style="background:var(--senal)"></i>descanso <b id="repDesc">—</b></span>
-      </div>
-      <!-- Su semana: lunes y viernes son los días de oficina, y se
-           ven solos en cuanto el mes tiene movimientos. -->
-      <div class="semana" id="ritmoSemana"></div>
-      <div class="apoyos" id="apRitmo"></div>
-    </article>
-
-    <!-- 4 · Entró y salió -------------------------------------- -->
-    <article class="carta" id="c-dinero" data-c="dinero">
-      <h2 id="dineroRotulo">Entró este mes</h2>
-      <span class="grande cif" id="dineroTotal">Q 0.00</span>
-      <div class="bajo" id="dineroPie"></div>
-      <!-- A dónde se fue lo que entró, en una sola barra. -->
-      <div class="flujo" id="flujoBar"></div>
-      <div class="apoyos" id="apDinero"></div>
-    </article>
-
-    <!-- 5 · Dónde más gastas ----------------------------------- -->
-    <article class="carta" id="c-comercios" data-c="comercios">
-      <h2>Dónde más gastas</h2>
-      <div class="carta-scroll"><div class="cats" id="comerciosLista"></div></div>
-    </article>
-
-    <!-- 6 · La tarjeta ----------------------------------------- -->
-    <article class="carta" id="c-tc" data-c="tc">
-      <h2>Debes en la tarjeta</h2>
-      <span class="grande cif" id="mesTcDeuda">Q 0.00</span>
-      <div class="bajo" id="mesTcPie"></div>
-      <div class="reparto" id="tcUso"><i></i></div>
-      <div class="reparto-pie" id="tcUsoPie"></div>
-      <div class="carta-scroll"><div class="cats" id="mesTcCuotas"></div></div>
-      <div class="apoyos" id="apTc"></div>
-      <button class="boton fantasma" id="irTarjeta" style="margin-top:15px">Ver la tarjeta</button>
-    </article>
-
-  </div>
+  <article class="carta" id="c-ritmo">
+    <h2>De oficina y de descanso</h2>
+    <span class="grande cif" id="ritmoOficina">Q 0.00</span>
+    <div class="bajo"><span id="ritmoPie">se te va yendo en días de trabajo</span></div>
+    <div class="reparto" id="repartoBar"><i></i><i></i></div>
+    <div class="reparto-pie">
+      <span><i style="background:var(--trabajo)"></i>oficina <b id="repOfi">—</b></span>
+      <span><i style="background:var(--senal)"></i>descanso <b id="repDesc">—</b></span>
+    </div>
+    <!-- Su semana: lunes y viernes son los días de oficina, y se
+         ven solos en cuanto el mes tiene movimientos. -->
+    <div class="semana" id="ritmoSemana"></div>
+    <div class="apoyos" id="apRitmo"></div>
+  </article>
 
   <div id="fijosBloque"></div>
+</section>
+
+<!-- ==================== GASTOS ====================
+     En qué se te va y dónde. Su propia pestaña porque es lo que
+     más mira y antes estaba enterrado a media pantalla. -->
+<section class="vista" id="v-gastos">
+  <article class="carta" id="c-rubros">
+    <h2>En qué se te va<button class="acc" id="verTodasCats"
+        style="float:right;font-size:12px;color:var(--senal);font-weight:500">ver todo</button></h2>
+    <div class="cats" id="catsLista"></div>
+  </article>
+
+  <article class="carta" id="c-comercios">
+    <h2>Dónde más gastas</h2>
+    <div class="cats" id="comerciosLista"></div>
+  </article>
 </section>
 
 <!-- ================= MOVIMIENTOS ================= -->
@@ -136,6 +102,8 @@
     <div class="monto cif" id="tcDeuda">Q 0.00</div>
     <div class="pie" id="tcPie"></div>
   </div>
+  <div class="reparto" id="tcUso"><i></i></div>
+  <div class="reparto-pie" id="tcUsoPie"></div>
   <div class="datos" id="tcDatos"></div>
   <div class="titulo"><h2>Cuotas</h2><button class="acc" id="btnCuotas">gestionar</button></div>
   <div id="tcCuotas"></div>
@@ -144,8 +112,18 @@
   <div id="tcMovs"></div>
 </section>
 
-<!-- ================= ESTADÍSTICAS ================ -->
+<!-- ==================== NÚMEROS ===================
+     Lo que entró y a dónde se fue, y detrás la historia completa. -->
 <section class="vista" id="v-stats">
+  <article class="carta" id="c-dinero">
+    <h2 id="dineroRotulo">Entró este mes</h2>
+    <span class="grande cif" id="dineroTotal">Q 0.00</span>
+    <div class="bajo" id="dineroPie"></div>
+    <!-- A dónde se fue lo que entró, en una sola barra. -->
+    <div class="flujo" id="flujoBar"></div>
+    <div class="apoyos" id="apDinero"></div>
+  </article>
+
   <div class="titulo" style="margin-top:8px"><h2>Mes contra mes</h2></div>
   <div id="statMeses"></div>
   <div class="titulo"><h2>Oficina y descanso</h2></div>
@@ -162,10 +140,11 @@
 <button class="mas" id="btnMas" aria-label="Agregar movimiento">+</button>
 
 <nav class="barra">
-  <button class="on" data-v="mes"><svg class="g" viewBox="0 0 22 22"><path d="M2 15l4-5 3 3 4-7 3 4 4-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>Mes</button>
-  <button data-v="movs"><svg class="g" viewBox="0 0 22 22"><path d="M3 6h16M3 11h16M3 16h10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>Movimientos</button>
+  <button class="on" data-v="mes"><svg class="g" viewBox="0 0 22 22"><path d="M2 15l4-5 3 3 4-7 3 4 4-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>Resumen</button>
+  <button data-v="gastos"><svg class="g" viewBox="0 0 22 22"><path d="M4 18V12M9.6 18V7M15.2 18v-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="19.2" cy="5" r="1.6" fill="currentColor"/></svg>Gastos</button>
+  <button data-v="movs"><svg class="g" viewBox="0 0 22 22"><path d="M3 6h16M3 11h16M3 16h10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>Movs</button>
   <button data-v="tarjeta"><svg class="g" viewBox="0 0 22 22"><rect x="2.5" y="5" width="17" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 9.5h17" stroke="currentColor" stroke-width="1.8"/></svg>Tarjeta</button>
-  <button data-v="stats"><svg class="g" viewBox="0 0 22 22"><path d="M4 18V9M9.6 18V4M15.2 18v-6M20 18h-18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>Estadísticas</button>
+  <button data-v="stats"><svg class="g" viewBox="0 0 22 22"><path d="M11 3v8l5.5 3.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="11" cy="11" r="8.2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>Números</button>
 </nav>
 
 <!-- =================== HOJAS ===================== -->
