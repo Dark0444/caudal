@@ -238,9 +238,14 @@ a{color:var(--senal)}
 }
 .semana b.of{color:var(--trabajo);font-weight:700}
 
-/* A dónde se fue lo que entró: una barra, cuatro tramos. */
-.flujo{display:flex;height:11px;border-radius:6px;overflow:hidden;background:var(--sup-2);margin-top:20px}
+/* A dónde se fue lo que entró: una barra, cuatro tramos. Va pegada
+   a los apoyos de abajo —son la misma idea: la barra da la
+   proporción, los apoyos dan la cifra— y así el número grande se
+   queda solo arriba con aire alrededor. */
+.flujo{display:flex;height:22px;border-radius:11px;overflow:hidden;background:var(--sup-2);
+  margin-top:auto}
 .flujo i{display:block;height:100%;transition:width .6s var(--salto)}
+.flujo + .apoyos{margin-top:16px}
 .punto-col{
   display:inline-block;width:7px;height:7px;border-radius:2px;
   margin-right:6px;vertical-align:1px;
