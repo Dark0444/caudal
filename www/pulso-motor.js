@@ -79,6 +79,25 @@ const id = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slic
    de los avisos que ya capturó la app, no de un catálogo
    genérico, así que acierta desde el primer movimiento.
    ========================================================== */
+/* Los tipos salen del estado de cuenta de Promerica, no de una
+   idea mía de cómo debería ser. Cada renglón del PDF cae en uno:
+
+     COMPRA POR POS - X ................ gasto
+     RETIRO EN ATM ..................... retiro  (efectivo que sale)
+     OPERACIONES ACH / TRANSFERENCIAS .. envio   (se lo mandó a alguien)
+     PAGO TC VIA INTERNET BANKING ...... pago    (baja la deuda, no es gasto)
+     N.C. PAGO DE SUELDOS Y SALARIOS ... ingreso
+     ACH <nombre> (crédito) ............ ingreso
+     NC REV COMPRA POS ................. ingreso (le devolvieron)
+
+   Lo que cuenta como "gastado" son gasto y retiro: lo demás o entra,
+   o cambia de bolsillo. Mezclarlos infla el mes con dinero que no se
+   consumió —pagar la tarjeta no es gastar: lo gastado fueron los
+   consumos, y esos ya están contados uno por uno. */
+const TIPOS = ['gasto', 'retiro', 'envio', 'pago', 'traslado', 'ingreso'];
+const SALEN = ['gasto', 'retiro', 'envio', 'pago', 'traslado'];  // reducen la cuenta
+const GASTADO = ['gasto', 'retiro'];                      // lo que de verdad consumió
+
 const CATS = {
   gasolina:  {n:'Gasolina',     g:'⛽', c:'#FF9F5A'},
   super:     {n:'Súper',        g:'🛒', c:'#6FD6A8'},
@@ -91,9 +110,17 @@ const CATS = {
   parqueo:   {n:'Parqueo',      g:'🅿️', c:'#A0D468'},
   salud:     {n:'Salud',        g:'💊', c:'#FF7A6B'},
   hogar:     {n:'Hogar',        g:'🏠', c:'#E8A87C'},
+  educacion: {n:'Universidad',  g:'🎓', c:'#9B8CFF'},
+  ocio:      {n:'Salidas',      g:'🎟️', c:'#FF9FD6'},
+  transporte:{n:'Transporte',   g:'🚗', c:'#7FD4C1'},
   descuento: {n:'Descuentos',   g:'📋', c:'#8E96A3'},
   cuota:     {n:'Cuotas',       g:'📆', c:'#F5C451'},
   otros:     {n:'Otros',        g:'•',  c:'#8E96A3'},
+  /* Estas no son consumo; existen para poder verlas en la lista. */
+  efectivo:  {n:'Efectivo',     g:'🏧', c:'#C0A062'},
+  envio:     {n:'Enviado',      g:'↗',  c:'#8E96A3'},
+  pago:      {n:'Pago tarjeta', g:'✓',  c:'#6FD6A8'},
+  ingreso:   {n:'Entró',        g:'↙',  c:'#6FD6A8'},
 };
 
 /* Orden importante: gana la primera que coincida, así que lo
@@ -104,16 +131,19 @@ const CATS = {
    después, "CLICK" la manda a tiendas y la cuota desaparece. */
 const REGLAS = [
   [/INTRACUOTAS|EXTRAFINANCIAMIENTO|\bCUOTA\s*#|VISACUOTAS/i, 'cuota'],
-  [/ESTACION\s+DE\s+SERVICIO|PERZAGAS|\bPUMA\b|\bSHELL\b|TEXACO|\bUNO\b.*(GASOL|SERVI)|GASOLINERA/i, 'gasolina'],
-  [/LA\s+TORRE|DESPENSA|\bPAIZ\b|WALMART|\bMAXI\s*DESPENSA|SUPERMERCADO/i, 'super'],
-  [/SUBWAY|MC\s*DONALD|BURGER\s*KING|POLLO\s+CAMPERO|DOMINO|PIZZA|TACO|CAFE|CAFÉ|RESTAURANT|ICE\s+PENGUIN|XICOTENCATL|SARITA|PANADER/i, 'comida'],
+  [/UNIVERSIDAD|MARIANO\s*GALVE|\bUMG\b|COLEGIO|MATRICULA/i, 'educacion'],
+  [/ESTACION\s+DE\s+SERVICIO|PERZAGAS|\bPUMA\b|\bSHELL\b|TEXACO|COMBUSTIBLES|\bUNO\b.*(GASOL|SERVI)|GASOLINERA/i, 'gasolina'],
+  [/LA\s+TORRE|DESPENSA|\bPAIZ\b|WALMART|\bMAXI\s*DESPENSA|SUPERMERCAD|OFERTON|DISTRIBUIDORA|LA\s+BODEGONA|BODEGA\s+DE\s+ALIMENTOS/i, 'super'],
+  [/SUBWAY|MC\s*DONALD|BURGER\s*KING|POLLO\s+CAMPERO|DOMINO|PIZZA|TACO|CAFE|CAFÉ|RESTAURANT|ICE\s+PENGUIN|XICOTENCATL|SARITA|PANADER|UBER\s*\*?\s*EATS|PEDIDOSYA|PANDA\s+EXPRESS|LAI\s*LAI|ISOPAN|MONOLOCO|LAS\s+CREPAS|EL\s+TOLDO|DOBLADAS|GO\s+GREEN|LA\s+LLORONA|EL\s+CAYUCO|BARISTA|HELADER|MISTER\s+TACO|LATABERNA|LA\s+TABERNA|HELADOS|PANORAMA|BOREAL/i, 'comida'],
   [/MEGAPACA|ECONOPACA|\bPACA\b|SIMAN|\bZARA\b|BATA\b/i, 'ropa'],
-  [/ANTHROPIC|STEAM|STEAMGAMES|NETFLIX|SPOTIFY|GOOGLE\s*\*|YOUTUBE|MICROSOFT|OPENAI|APPLE\.COM|PLAYSTATION|XBOX|EPIC\s*GAMES/i, 'digital'],
+  [/ANTHROPIC|CLAUDE\s+BY|STEAM|STEAMGAMES|NETFLIX|SPOTIFY|GOOGLE|ROBLOX|YOUTUBE|MICROSOFT|OPENAI|APPLE\.COM|PLAYSTATION|XBOX|EPIC\s*GAMES|HBOMAX|\bHBO\b|DISNEY|SUPERCELL|FSPRG|NINTENDO|TWITCH/i, 'digital'],
   [/CLARO|TIGO|MOVISTAR|TELEFON/i, 'telefonia'],
   [/SEGURO|MAFRE|MAPFRE|ASEGURADORA/i, 'seguro'],
-  [/CURACAO|\bCLICK\b|ELEKTRA|INTELAF|ABCOMPANY|CEMACO|NOVEX|TIENDA/i, 'tienda'],
+  [/CURACAO|\bCLICK\b|ELEKTRA|INTELAF|ABCOMPANY|CEMACO|NOVEX|TIENDA|PUNTO\s+NARANJ|GYKS|ACCESORIOS/i, 'tienda'],
   [/PARQUEO|GARITA|PARKING|ESTACIONAMIENTO/i, 'parqueo'],
-  [/FARMACIA|GALENO|BATTERY|CLINICA|HOSPITAL|LABORATORIO/i, 'salud'],
+  [/UBER\s+RIDES|\bUBER\b(?!\s*\*?\s*EATS)|\bTAXI\b|INDRIVE/i, 'transporte'],
+  [/FARMACIA|GALENO|CRUZ\s+VERDE|FENIX|BATTERY|CLINICA|HOSPITAL|LABORATORIO|SUPER\s+AHORRO/i, 'salud'],
+  [/\bIRTRA\b|VALLE\s+DORADO|CINE|CINEPOLIS|PARQUE|CONVIVIO|MUSEO|BOLICHE|HOTEL|RESORT|HOSTAL/i, 'ocio'],
   [/ASOCIACION\s+SOLIDARISTA|SOLIDARISTA/i, 'descuento'],
 ];
 
@@ -130,7 +160,9 @@ const REGLAS = [
    vería disparado y el límite ocupado por algo que todavía no debe. */
 const RE_CUOTAS_COMPRA = /\ben\s+(\d{1,2})\s+CUOTAS?\s+de\s+([\d.,]+)/i;
 /* Y así viene el cobro mensual de un plan que ya iba andando. */
-const RE_CUOTA_N = /cuota\s*#?\s*(\d{1,2})\s*(?:\/|\s+de\s+)\s*(\d{1,2})\b/i;
+/* Entre "Cuota" y el número puede venir "#", y el OCR a veces lo
+   lee como "+" o como "º". Se acepta cualquier signo suelto. */
+const RE_CUOTA_N = /cuota\s*[#+ºo*.-]?\s*(\d{1,2})\s*(?:\/|\s+de\s+)\s*(\d{1,2})\b/i;
 const RE_ESCUOTA = /visacuotas|intracuotas|extrafinanciamiento|cuotas\s+promerica|consumo\s+en\s+cuotas/i;
 
 function aMonto(t){
@@ -354,7 +386,7 @@ function aprenderRegla(comercio, cat){
 function agregarMov(m){
   const fecha = m.fecha || hoy();
   const comercio = limpiarComercio(m.comercio);
-  const tipo = m.tipo === 'pago' ? 'pago' : 'gasto';
+  const tipo = TIPOS.indexOf(m.tipo) >= 0 ? m.tipo : 'gasto';
   const auto = categorizar(comercio, fecha);
   const mov = {
     id: m.id || id(),
@@ -364,7 +396,11 @@ function agregarMov(m){
     comercio,
     cuentaId: m.cuentaId || D.cuentas[0].id,
     tipo,
-    cat: tipo === 'pago' ? 'pago' : (m.cat && CATS[m.cat] ? m.cat : auto.cat),
+    cat: tipo === 'gasto' ? (m.cat && CATS[m.cat] ? m.cat : auto.cat)
+       : tipo === 'retiro' ? 'efectivo'
+       : tipo === 'envio'  ? 'envio'
+       : tipo === 'pago'   ? 'pago'
+       : tipo === 'traslado' ? 'traslado' : 'ingreso',
     ctx: m.ctx || auto.ctx,
     origen: m.origen || 'manual',
     huella: m.huella || '',
@@ -540,11 +576,21 @@ const mesesConDatos = () => [...new Set(D.movs.map(x => mesDe(x.fecha)))].filter
    ========================================================== */
 function resumenMes(m){
   const movs = movsDe(m);
-  const gastos = movs.filter(x => x.tipo === 'gasto');
+  /* "Gastado" son los consumos y el efectivo que sacó. Pagar la
+     tarjeta no es gastar —esos consumos ya están contados uno por
+     uno— y lo que manda por ACH cambia de bolsillo, no se consume.
+     Cada cosa va por su lado para que el número del mes signifique
+     algo. */
+  const gastos = movs.filter(x => GASTADO.indexOf(x.tipo) >= 0);
   const pagos  = movs.filter(x => x.tipo === 'pago');
+  const envios = movs.filter(x => x.tipo === 'envio');
+  const entradas = movs.filter(x => x.tipo === 'ingreso');
 
   const total = gastos.reduce((a, x) => a + x.monto, 0);
   const totalPagos = pagos.reduce((a, x) => a + x.monto, 0);
+  const totalEnvios = envios.reduce((a, x) => a + x.monto, 0);
+  const totalIngresos = entradas.reduce((a, x) => a + x.monto, 0);
+  const queda = totalIngresos - total - totalEnvios - totalPagos;
 
   const porCat = {};
   gastos.forEach(x => { porCat[x.cat] = (porCat[x.cat] || 0) + x.monto; });
@@ -584,7 +630,8 @@ function resumenMes(m){
 
   return {
     mes: m, esMesActual, dias: n, transcurridos,
-    total, totalPagos, cuantos: gastos.length,
+    total, totalPagos, totalEnvios, totalIngresos, queda,
+    cuantos: gastos.length, cuantosIngresos: entradas.length,
     porCat, porCuenta, porComercio, porDia, movsDia,
     trabajo, personal, promedio, proyeccion, diasConGasto,
     picoDia: porDia[picoDia] > 0 ? picoDia + 1 : null,
@@ -651,9 +698,22 @@ function estadoTarjeta(){
      suma propia: si el banco dice cero, está al día. */
   const aPagar = num(c.contado);
   const minimo = num(c.minimo);
+  /* Si el banco no dijo cuándo se paga, se estima: el corte es el
+     10 y el pago le cae entre 23 y 25 días después. Va marcada como
+     estimada y nunca sustituye a la del banco, porque en sus propios
+     papeles las dos fuentes no coinciden —el PDF decía 03/12 y la
+     app 05/12— y una fecha inventada con cara de certeza es como se
+     le pasa un pago. */
+  let fechaPago = c.pago || '', pagoEstimado = false;
+  if(!fechaPago && c.fecha){
+    const d = new Date(c.fecha + 'T12:00:00');
+    d.setDate(d.getDate() + 23);
+    fechaPago = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    pagoEstimado = true;
+  }
   let diasParaPago = null;
-  if(c.pago){
-    const ms = new Date(c.pago + 'T12:00:00') - new Date(hoy() + 'T12:00:00');
+  if(fechaPago){
+    const ms = new Date(fechaPago + 'T12:00:00') - new Date(hoy() + 'T12:00:00');
     diasParaPago = Math.round(ms / 86400000);
   }
   const alCorriente = aPagar <= 0.004 && minimo <= 0.004;
@@ -675,7 +735,7 @@ function estadoTarjeta(){
     puntos: num(b.puntos), dispCuotas: num(b.dispCuotas),
     actualizado: b.fecha || '',
     saldoCorte: num(c.saldo), fechaCorte: c.fecha || '',
-    aPagar, minimo, fechaPago: c.pago || '', diasParaPago, alCorriente,
+    aPagar, minimo, fechaPago, pagoEstimado, diasParaPago, alCorriente,
     consumosPost: consumos, abonosPost: abonos, movs: post,
     cuotas, comprometido: cuotas.reduce((a,q) => a + q.restante, 0),
     proxCorte,
@@ -702,6 +762,208 @@ function fijosPendientes(){
     const visto = movsDe(m).some(x => claveComercio(x.comercio) === clave);
     return {...f, fecha, faltan, visto};
   }).sort((a,b) => a.faltan - b.faltan);
+}
+
+/* ==========================================================
+   IMPORTAR UN ESTADO DE CUENTA DE PROMERICA
+   ----------------------------------------------------------
+   Esta es la fuente de verdad. Las notificaciones capturan al
+   vuelo, pero el que manda es el estado de cuenta: está completo,
+   lo firma el banco y no se le escapa nada. Pegando la tabla del
+   portal —"TRANSACCIONES POR FECHA"— el mes queda exacto.
+
+   La tabla viene así, con tabuladores o con varios espacios:
+     17/9/2026  286086  COMPRA POR POS - UBER*EATS GUATEMALA GT  77.38  0.00
+     19/9/2026  91987222  ACH JOSUE ERASMO RODRIGUEZ  0.00  5,000.00
+   y en la tarjeta, con el número de tarjeta en la segunda columna.
+   ========================================================== */
+
+/* Qué es cada renglón, por su descripción. El orden importa: lo
+   específico antes que lo general. */
+const RENGLONES = [
+  [/^\s*PAGO\s+TC\b|PAGO\s+DE\s+TARJETA/i,                 'pago'],
+  [/^\s*N\.?C\.?\s*PAGO\s+DE\s+SUELDOS|SUELDOS\s+Y\s+SALARIOS/i, 'ingreso'],
+  [/^\s*N\.?C\.?\s*REV|REVERSO|DEVOLUCI/i,                   'ingreso'],
+  [/RETIRO\s*EN\s*ATM|RETIRO\s*ATM|RETIROEN/i,                  'retiro'],
+  [/^\s*OPERACIONES\s+ACH|TRANSFERENCIAS?\s+A\s+TERCEROS/i,   'envio'],
+  [/^\s*ACH\b/i,                                              'ingreso'],   // ACH <nombre>: recibido
+  [/^\s*COMPRA\s+POR\s+POS\s*-?\s*/i,                       'gasto'],
+];
+
+/* "COMPRA POR POS - UBER*EATS GUATEMALA GT" → "UBER EATS GUATEMALA" */
+function comercioDeRenglon(desc){
+  let d = String(desc || '').trim();
+  d = d.replace(/^\s*COMPRA\s+POR\s+POS\s*-?\s*/i, '');
+  d = d.replace(/^\s*N\.?C\.?\s*/i, '');
+  /* En una cuota, el nombre del comercio viene detrás de todo el
+     papeleo del plan: "# 2 Cuota # 4/6 VC06 CLICK CHIMALTENANGO".
+     Lo que interesa es CLICK CHIMALTENANGO, que es lo que él
+     reconoce y por lo que se agrupan las cuotas de un mismo plan. */
+  d = d.replace(/^[#\s\d]*cuota\s*[#+ºo*.-]?\s*\d{1,2}\s*(?:\/|\s+de\s+)\s*\d{1,2}\s*/i, '');
+  d = d.replace(/^\s*VC[O0]*\s*\d{0,2}\s+/i, '');   // VC06, VCO6, VCO06: el OCR cambia O por 0
+  d = d.replace(/^\s*(?:INTRACUOTAS|EXTRAFINANCIAMIENTO)[\s#\d-]*/i, '');
+  /* Colas del estado de la tarjeta: " -GT -CHIMALTENANGO", " --" */
+  d = d.replace(/\s*-{2,}\s*$/, '');
+  d = d.replace(/\s*-\s*(?:GT|US|MX|ES|PA|CR|SV|HN|NI)\b.*$/i, '');
+  return limpiarComercio(d);
+}
+
+function montoDeTexto(t){
+  const n = String(t || '').replace(/[^\d.,-]/g, '').replace(/,/g, '');
+  const v = parseFloat(n);
+  return isFinite(v) ? Math.abs(v) : 0;
+}
+
+/* dd/mm/aaaa o d/m/aaaa → aaaa-mm-dd */
+function fechaDeTexto(t){
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(t || '').trim());
+  if(!m) return null;
+  return `${m[3]}-${String(num(m[2])).padStart(2,'0')}-${String(num(m[1])).padStart(2,'0')}`;
+}
+
+/* Parte un renglón en columnas. El portal se copia con tabuladores
+   o con varios espacios; un CSV viene con comas o puntos y coma. La
+   coma es delicada porque los montos la llevan dentro —"1,567.92"—,
+   así que ahí se respetan las comillas y, si no las hay, se vuelven
+   a pegar los trozos que son un monto partido por su propia coma. */
+function columnas(l){
+  if(/\t/.test(l) || /\s{2,}/.test(l))
+    return l.split(/\t+|\s{2,}/).map(x => x.trim()).filter(x => x !== '');
+
+  const sep = (l.split(';').length > l.split(',').length) ? ';' : ',';
+  const fuera = [];
+  let act = '', comillas = false;
+  for(let i = 0; i < l.length; i++){
+    const c = l[i];
+    if(c === '"'){ comillas = !comillas; continue; }
+    if(c === sep && !comillas){ fuera.push(act); act = ''; continue; }
+    act += c;
+  }
+  fuera.push(act);
+
+  if(sep === ','){
+    /* "1" + "567.92" volvían partidos: se reúnen. */
+    for(let i = fuera.length - 2; i >= 0; i--){
+      if(/^\d{1,3}$/.test(fuera[i].trim()) && /^\d{3}(\.\d{2})?$/.test(fuera[i+1].trim())){
+        fuera[i] = fuera[i].trim() + ',' + fuera[i+1].trim();
+        fuera.splice(i+1, 1);
+      }
+    }
+  }
+  return fuera.map(x => x.trim()).filter(x => x !== '');
+}
+
+/* Lee la tabla pegada y devuelve los movimientos, sin guardarlos:
+   así se puede enseñar lo que va a entrar antes de tocar nada. */
+function leerEstado(texto, cuentaId){
+  const filas = [];
+  const avisos = [];
+  let debitos = 0, creditos = 0, saltadas = 0;
+  const repes = {};
+
+  String(texto || '').split(/\r?\n/).forEach(linea => {
+    const l = linea.trim();
+    if(!l) return;
+    const col = columnas(l);
+    if(col.length < 3) return;
+    const fecha = fechaDeTexto(col[0]);
+    if(!fecha) return;                       // encabezados, totales, basura
+
+    /* Los dos últimos números son débito y crédito; lo de en medio,
+       la descripción. En la tarjeta sobra además la moneda al final. */
+    let fin = col.length;
+    if(/^[A-ZÁÉÍÓÚ]+$/i.test(col[fin-1]) && !/\d/.test(col[fin-1])) fin--;   // QUETZALES
+    const credito = montoDeTexto(col[fin-1]);
+    const debito  = montoDeTexto(col[fin-2]);
+    /* La segunda columna es el documento (cuenta) o el número de
+       tarjeta (TC). Se quita mirando la columna, no con una
+       expresión sobre el texto: "2817 N.C. PAGO DE SUELDOS" tiene
+       un documento de cuatro dígitos y una descripción que empieza
+       por letras, y cualquier regla por longitud se equivoca con
+       uno de los dos lados. */
+    const medio = col.slice(1, fin-2);
+    if(medio.length > 1 && /^[\/]?(\d+|[\d*]{8,})$/.test(medio[0])) medio.shift();
+    /* y si el número se pegó al texto: "/925862 COMPRA POR POS - ..." */
+    if(medio.length) medio[0] = medio[0].replace(/^\/?\d{3,}\s+(?=[A-ZÁÉÍÓÚ])/i, '');
+    const desc = medio.join(' ').trim();
+    if(!desc) return;
+
+    const monto = debito > 0 ? debito : credito;
+    if(monto <= 0){ saltadas++; return; }    // seguros en 0.00 y demás
+
+    let tipo = null;
+    for(const [re, t] of RENGLONES){ if(re.test(desc)){ tipo = t; break; } }
+    if(!tipo){
+      /* Sin patrón conocido: manda la columna. En la tarjeta un
+         débito es un consumo; en la cuenta, un cargo. */
+      tipo = credito > 0 ? 'ingreso' : 'gasto';
+    }
+    /* Un ACH puede ir en cualquiera de las dos columnas. */
+    if(/^\s*ACH\b/i.test(desc) && debito > 0) tipo = 'envio';
+    if(tipo === 'ingreso' && debito > 0 && credito === 0) tipo = 'envio';
+    /* El pago de la tarjeta sale DOS veces: como débito en la cuenta
+       y como crédito en la tarjeta. Es el mismo dinero. El que baja
+       la deuda es el de la tarjeta; el de la cuenta es un traslado
+       entre sus propios bolsillos. Contar los dos como pago duplica
+       la cifra, y contarlos como gasto la duplicaría dos veces. */
+    if(tipo === 'pago' && !esTarjetaId(cuentaId)) tipo = 'traslado';
+
+    const comercio = comercioDeRenglon(desc);
+    const cuota = leerCuota(desc);
+    /* La huella lleva en qué repetición va. El mismo comercio puede
+       cobrar dos veces lo mismo el mismo día —le pasó con dos cargos
+       de 3.84 el 19 de noviembre— y sin esto el segundo se perdía
+       por parecer repetido. */
+    const base = 'edc:' + cuentaId + ':' + fecha + ':' + monto.toFixed(2) + ':'
+               + claveComercio(desc).slice(0, 18);
+    repes[base] = (repes[base] || 0) + 1;
+    filas.push({fecha, monto, comercio, tipo, cuota, desc,
+                huella: base + (repes[base] > 1 ? ':' + repes[base] : '')});
+    debitos += debito; creditos += credito;
+  });
+
+  if(saltadas) avisos.push(`${saltadas} renglón(es) en 0.00 omitidos`);
+  return {filas, debitos: Math.round(debitos*100)/100,
+          creditos: Math.round(creditos*100)/100, avisos};
+}
+
+/* Una hoja de Excel o un CSV se convierten a las mismas líneas que
+   entiende leerEstado: así hay un solo lector de estados de cuenta
+   y no dos que se van separando con el tiempo. */
+function filasAtexto(filas){
+  return filas.map(f => (f || []).map(c => {
+    if(c == null) return '';
+    /* Excel puede traer la fecha como número de serie o como Date. */
+    if(c instanceof Date)
+      return `${c.getDate()}/${c.getMonth()+1}/${c.getFullYear()}`;
+    if(typeof c === 'number' && c > 40000 && c < 60000 && Number.isInteger(c)){
+      const d = new Date(Date.UTC(1899, 11, 30) + c * 86400000);
+      return `${d.getUTCDate()}/${d.getUTCMonth()+1}/${d.getUTCFullYear()}`;
+    }
+    if(typeof c === 'number') return c.toFixed(2);
+    return String(c).trim();
+  }).join('\t')).join('\n');
+}
+
+/* Mete lo leído. Lo que ya estaba no se repite: la huella lleva
+   fecha, monto y comercio, así que volver a pegar el mismo estado
+   —o uno que se traslape con el anterior— no duplica nada. */
+function importarEstado(texto, cuentaId){
+  const r = leerEstado(texto, cuentaId);
+  const yaHay = new Set(D.movs.map(x => x.huella).filter(Boolean));
+  let traidos = 0, repetidos = 0;
+  r.filas.forEach(f => {
+    if(yaHay.has(f.huella)){ repetidos++; return; }
+    yaHay.add(f.huella);
+    const m = agregarMov({
+      fecha: f.fecha, monto: f.monto, comercio: f.comercio, tipo: f.tipo,
+      cuentaId, origen: 'estado', huella: f.huella, cuota: f.cuota,
+    });
+    if(m) traidos++; else repetidos++;
+  });
+  D.movs.sort((a,b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
+  guardarYa();
+  return {...r, traidos, repetidos, leidas: r.filas.length};
 }
 
 /* ==========================================================
@@ -827,8 +1089,8 @@ if(typeof window !== 'undefined'){
     categorizar, aprenderRegla, limpiarComercio, claveComercio, contextoDe, leerCuota,
   esDiaOficina, marcarOficina,
   convertirACuotas, deshacerCuotas, avanzarCuotasPorPago, periodoCorte,
-    resumenMes, comparar, estadoTarjeta, fijosPendientes,
-    importarDeCaudal, leerCaudal, comprobar,
+    resumenMes, comparar, estadoTarjeta, fijosPendientes, TIPOS, GASTADO, SALEN,
+    importarDeCaudal, leerCaudal, comprobar, leerEstado, importarEstado, filasAtexto,
     fmt, fmt0, hoy, mesHoy, mesDe, mesMenos, diasDelMes, diaSemana,
     nombreMes, nombreMesCorto, fechaLarga, CATS, REGLAS, LLAVE, LLAVE_CAUDAL,
   };

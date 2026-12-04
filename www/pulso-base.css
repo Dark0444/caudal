@@ -313,6 +313,8 @@ a{color:var(--senal)}
 }
 .campo input:focus,.campo select:focus,.campo textarea:focus{border-color:var(--linea-2)}
 .campo input.cif{font-size:21px;font-weight:600}
+.campo textarea{resize:vertical;min-height:72px;font-size:13px;line-height:1.5}
+label.boton{cursor:pointer}
 
 .opciones{display:flex;flex-wrap:wrap;gap:7px}
 .opcion{

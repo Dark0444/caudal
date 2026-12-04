@@ -61,6 +61,7 @@
   <div class="opciones" id="filtroTipo" style="margin-bottom:9px">
     <button class="opcion on" data-f="todos">Todos</button>
     <button class="opcion" data-f="gasto">Gastos</button>
+    <button class="opcion" data-f="ingreso">Entró</button>
     <button class="opcion" data-f="pago">Pagos</button>
     <button class="opcion" data-f="trabajo">Oficina</button>
   </div>
@@ -178,6 +179,23 @@
   <button class="boton fantasma" id="btnNuevaCuota">Agregar una cuota</button>
 </div>
 
+<div class="hoja" id="hImportar">
+  <div class="asa"></div>
+  <h3>Cargar un estado de cuenta</h3>
+  <div class="sub">El archivo que bajas del portal de Promerica: "Transacciones por fecha". Vale Excel o CSV. Lo que ya esté cargado no se repite.</div>
+
+  <div class="campo"><label>¿De qué cuenta es?</label><div class="opciones" id="impCuentas"></div></div>
+
+  <label class="boton fantasma" for="impArchivo" style="display:block;text-align:center">Elegir archivo…</label>
+  <input id="impArchivo" type="file" accept=".xlsx,.xls,.csv,.txt" style="display:none">
+
+  <div class="campo" style="margin-top:16px"><label>O pega la tabla</label>
+    <textarea id="impTexto" rows="4" placeholder="Copia las filas del portal y pégalas aquí"></textarea></div>
+
+  <div id="impPrevia"></div>
+  <button class="boton" id="impGuardar" disabled>Cargar</button>
+</div>
+
 <div class="hoja" id="hNuevaCuota">
   <div class="asa"></div>
   <h3>Agregar una cuota</h3>
@@ -199,6 +217,7 @@
 
 <div class="aviso" id="aviso"></div>
 
+<script src="vendor/xlsx.full.min.js" onerror="window.__sinXLSX=1"></script>
 <script src="pulso-motor.js"></script>
 <script src="pulso-app.js"></script>
 </body>

@@ -310,6 +310,12 @@ function pintarDatos(r, c){
           r.total > 0 ? `${(r.trabajo / r.total * 100).toFixed(0)}% del mes` : '']);
   d.push(['De descanso', P.fmt(r.personal),
           r.total > 0 ? `${(r.personal / r.total * 100).toFixed(0)}% del mes` : '']);
+  if(r.totalIngresos > 0)
+    d.push(['Entró', P.fmt(r.totalIngresos), `${r.cuantosIngresos} ${r.cuantosIngresos === 1 ? 'entrada' : 'entradas'}`]);
+  if(r.totalIngresos > 0)
+    d.push([r.queda >= 0 ? 'Te sobró' : 'Te faltó', P.fmt(Math.abs(r.queda)),
+            'entró menos lo que salió']);
+  if(r.totalEnvios > 0) d.push(['Enviado', P.fmt(r.totalEnvios), 'transferencias a otros']);
   if(r.totalPagos > 0) d.push(['Pagos a la tarjeta', P.fmt(r.totalPagos), 'no cuentan como gasto']);
   $('mesDatos').innerHTML = d.map(([k, v, s]) =>
     `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${s || ''}</div></div>`
@@ -369,8 +375,9 @@ $('buscar').oninput = () => pintarMovs();
 function movsFiltrados(){
   const q = $('buscar').value.trim().toLowerCase();
   return P.movsDe(mesSel).filter(m => {
-    if(filtroTipo === 'gasto' && m.tipo !== 'gasto') return false;
-    if(filtroTipo === 'pago' && m.tipo !== 'pago') return false;
+    if(filtroTipo === 'gasto' && P.GASTADO.indexOf(m.tipo) < 0) return false;
+    if(filtroTipo === 'ingreso' && m.tipo !== 'ingreso') return false;
+    if(filtroTipo === 'pago' && m.tipo !== 'pago' && m.tipo !== 'traslado') return false;
     if(filtroTipo === 'trabajo' && m.ctx !== 'trabajo') return false;
     if(filtroCuenta && m.cuentaId !== filtroCuenta) return false;
     if(q){
@@ -383,7 +390,7 @@ function movsFiltrados(){
 
 function pintarMovs(){
   const arr = movsFiltrados();
-  const total = arr.filter(m => m.tipo === 'gasto').reduce((a, m) => a + m.monto, 0);
+  const total = arr.filter(m => P.GASTADO.indexOf(m.tipo) >= 0).reduce((a, m) => a + m.monto, 0);
   $('movsTitulo').textContent = `${arr.length} ${arr.length === 1 ? 'movimiento' : 'movimientos'}`;
   $('movsCuenta').textContent = total > 0 ? P.fmt(total) : '';
 
@@ -402,7 +409,7 @@ function pintarMovs(){
   });
 
   $('movsLista').innerHTML = dias.map(g => {
-    const suma = g.movs.filter(m => m.tipo === 'gasto').reduce((a, m) => a + m.monto, 0);
+    const suma = g.movs.filter(m => P.GASTADO.indexOf(m.tipo) >= 0).reduce((a, m) => a + m.monto, 0);
     const oficina = P.esDiaOficina(g.f);
     return `<div class="dia-sep${oficina ? ' trabajo' : ''}">
         <span class="d">${P.fechaLarga(g.f)}</span>
@@ -412,15 +419,16 @@ function pintarMovs(){
 }
 
 function fila(m){
-  const c = m.tipo === 'pago' ? {n:'Pago', g:'✓', c:'var(--pago)'} : (P.CATS[m.cat] || P.CATS.otros);
-  const col = m.tipo === 'pago' ? 'var(--pago)' : c.c;
+  const c = P.CATS[m.cat] || P.CATS.otros;
+  const entra = m.tipo === 'ingreso';
+  const col = entra ? 'var(--pago)' : c.c;
   const cuenta = P.D.cuentas.find(x => x.id === m.cuentaId);
   const sub = [c.n, cuenta ? cuenta.nombre : null, m.ctx === 'trabajo' ? 'oficina' : null]
     .filter(Boolean).join(' · ');
   return `<button class="mov" data-mov="${m.id}">
     <span class="cara" style="background:${tenue(col)};color:${col}">${c.g}</span>
     <span class="cuerpo"><b>${esc(m.comercio)}</b><span>${esc(sub)}</span></span>
-    <span class="val cif"${m.tipo === 'pago' ? ' style="color:var(--pago)"' : ''}>${m.tipo === 'pago' ? '+' : '−'}${P.fmt(m.monto)}</span>
+    <span class="val cif"${entra ? ' style="color:var(--pago)"' : ''}>${entra ? '+' : '−'}${P.fmt(m.monto)}</span>
   </button>`;
 }
 $('movsLista').onclick = e => {
@@ -454,7 +462,9 @@ function pintarTarjeta(){
     ['Disponible', P.fmt(t.disponible), `${((1 - t.usado) * 100).toFixed(0)}% de ${P.fmt0(t.limite)}`],
     ['Crédito usado', P.fmt(t.estimado), t.flotante > 0 ? `incluye ${P.fmt(t.flotante)} flotante` : 'del límite'],
     ['Saldo al corte', P.fmt(t.saldoCorte), t.fechaCorte ? P.fechaLarga(t.fechaCorte) : 'sin corte'],
-    ['A pagar', P.fmt(t.aPagar), t.alCorriente ? 'estás al día' : (t.fechaPago ? 'antes del ' + P.fechaLarga(t.fechaPago) : '')],
+    ['A pagar', P.fmt(t.aPagar), t.alCorriente ? 'estás al día'
+      : (t.fechaPago ? (t.pagoEstimado ? 'hacia el ' + P.fechaLarga(t.fechaPago) + ' (estimado)'
+                                       : 'antes del ' + P.fechaLarga(t.fechaPago)) : '')],
   ];
   const mes = P.movsDe(P.mesHoy()).filter(m => m.cuentaId === P.D.tarjeta.cuentaId && m.tipo === 'gasto');
   const gastoMes = mes.reduce((a, m) => a + m.monto, 0);
@@ -873,6 +883,97 @@ $('btnNuevoFijo').onclick = () => {
 };
 
 /* ==========================================================
+   HOJA: CARGAR UN ESTADO DE CUENTA
+   Esta es la fuente de verdad. El aviso del banco captura al vuelo,
+   pero el estado está completo y lo firma el banco. Antes de meter
+   nada se enseña qué va a entrar y cuánto suma, para que se pueda
+   contrastar con los totales que trae el propio PDF.
+   ========================================================== */
+let impCuenta = null, impFilas = null;
+
+function abrirImportar(){
+  impCuenta = impCuenta || (P.D.cuentas[0] || {}).id;
+  impFilas = null;
+  $('impTexto').value = '';
+  $('impArchivo').value = '';
+  pintarImpCuentas();
+  pintarImpPrevia();
+  abrir('hImportar');
+}
+function pintarImpCuentas(){
+  $('impCuentas').innerHTML = P.D.cuentas.map(c =>
+    `<button class="opcion${impCuenta === c.id ? ' on' : ''}" data-ic="${c.id}">${esc(c.nombre)}</button>`).join('');
+}
+$('impCuentas').onclick = e => {
+  const b = e.target.closest('[data-ic]'); if(!b) return;
+  impCuenta = b.dataset.ic; pintarImpCuentas(); leerLoPegado(); vibrar(6);
+};
+
+function pintarImpPrevia(){
+  const c = $('impPrevia');
+  if(!impFilas){ c.innerHTML = ''; $('impGuardar').disabled = true; return; }
+  const r = impFilas;
+  if(!r.filas.length){
+    c.innerHTML = `<div class="vacio"><b>No reconocí ninguna fila</b>Asegúrate de que vengan la fecha, la descripción y las columnas de débito y crédito.</div>`;
+    $('impGuardar').disabled = true; return;
+  }
+  const porTipo = {};
+  r.filas.forEach(f => { porTipo[f.tipo] = (porTipo[f.tipo] || 0) + f.monto; });
+  const nom = {gasto:'Gastos', retiro:'Efectivo', envio:'Enviado', pago:'Pagos a la tarjeta', ingreso:'Entró'};
+  c.innerHTML = `
+    <div class="titulo" style="margin:18px 0 8px"><h2>${r.filas.length} movimientos</h2></div>
+    <div class="datos" style="margin-bottom:14px">
+      <div class="dato"><div class="k">Débitos</div><div class="v cif">${P.fmt(r.debitos)}</div><div class="s">lo que salió</div></div>
+      <div class="dato"><div class="k">Créditos</div><div class="v cif">${P.fmt(r.creditos)}</div><div class="s">lo que entró</div></div>
+    </div>
+    <div class="sub" style="margin-bottom:12px">Compara estos dos con los totales que trae el PDF. Si cuadran, no se perdió nada.</div>
+    <div class="cats">${Object.entries(porTipo).sort((a,b) => b[1]-a[1]).map(([t, v]) => `
+      <div class="cat-fila"><span class="cat-ico" style="background:${tenue('var(--texto-3)')};color:var(--texto-3)"></span>
+        <span class="cat-cuerpo"><span class="n">${nom[t] || t}<em>${
+          r.filas.filter(f => f.tipo === t).length}</em></span></span>
+        <span class="cat-monto cif">${P.fmt(v)}</span></div>`).join('')}</div>
+    ${r.avisos.length ? `<div class="sub" style="margin-top:12px">${r.avisos.map(esc).join(' · ')}</div>` : ''}`;
+  $('impGuardar').disabled = false;
+}
+
+function leerLoPegado(){
+  const t = $('impTexto').value;
+  impFilas = t.trim() ? P.leerEstado(t, impCuenta) : null;
+  pintarImpPrevia();
+}
+$('impTexto').oninput = leerLoPegado;
+
+$('impArchivo').onchange = async e => {
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+  try{
+    if(/\.(xlsx|xls)$/i.test(f.name)){
+      if(typeof XLSX === 'undefined'){ decir('No pude abrir Excel aquí. Pega la tabla o usa CSV.', 5000); return; }
+      const buf = await f.arrayBuffer();
+      const libro = XLSX.read(buf, {type:'array', cellDates:true});
+      /* Todas las hojas, por si el portal parte el reporte en varias. */
+      const trozos = libro.SheetNames.map(n =>
+        P.filasAtexto(XLSX.utils.sheet_to_json(libro.Sheets[n], {header:1, raw:true, defval:''})));
+      $('impTexto').value = trozos.join('\n');
+    }else{
+      $('impTexto').value = await f.text();
+    }
+    leerLoPegado();
+    decir(impFilas && impFilas.filas.length
+      ? `Leí ${impFilas.filas.length} movimientos` : 'No reconocí filas en ese archivo', 3500);
+  }catch(err){ decir('No pude leer ese archivo'); }
+};
+
+$('impGuardar').onclick = () => {
+  if(!impFilas) return;
+  const r = P.importarEstado($('impTexto').value, impCuenta);
+  cerrar(); pintarTodo();
+  decir(`${r.traidos} ${r.traidos === 1 ? 'movimiento cargado' : 'movimientos cargados'}${
+    r.repetidos ? ` · ${r.repetidos} ya estaban` : ''}`, 5000);
+  vibrar(14);
+};
+
+/* ==========================================================
    HOJA: AJUSTES
    ========================================================== */
 $('btnAjustes').onclick = () => {
@@ -895,6 +996,7 @@ $('btnAjustes').onclick = () => {
     <button class="boton fantasma" id="ajFijos">Gestionar recordatorios (${(P.D.fijos || []).length})</button>
 
     <div class="titulo"><h2>Tus datos</h2></div>
+    <button class="boton fantasma" id="ajImportarEdc" style="margin-bottom:9px">Cargar un estado de cuenta</button>
     ${hayCaudal ? `<button class="boton fantasma" id="ajImportar">Importar de Caudal otra vez</button>` : ''}
     <button class="boton fantasma" id="ajExportar" style="margin-top:9px">Guardar una copia</button>
 
@@ -915,6 +1017,7 @@ $('btnAjustes').onclick = () => {
     P.guardarYa(); b.classList.toggle('on'); pintarTodo(); vibrar(8);
   };
   $('ajFijos').onclick = () => { cerrar(); setTimeout(abrirFijos, 300); };
+  $('ajImportarEdc').onclick = () => { cerrar(); setTimeout(abrirImportar, 300); };
   const imp = $('ajImportar');
   if(imp) imp.onclick = () => {
     const r = P.importarDeCaudal();
