@@ -42,6 +42,13 @@ jobs:
       - name: Probar el lector de notificaciones
         run: sh pruebas/lector/correr.sh
 
+      - name: Sellar la versión
+        # Ajustes decía siempre "Pulso v1". Con el número de compilación
+        # se puede comprobar de un vistazo si la actualización entró.
+        run: |
+          sed -i "s|id=\"ajVer\">[^<]*<|id=\"ajVer\">${GITHUB_RUN_NUMBER}<|" www/index.html
+          grep -o 'id="ajVer">[^<]*' www/index.html
+
       - name: Copiar librerías y fuentes locales
         run: node scripts/vendor.js
 

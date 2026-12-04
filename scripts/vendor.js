@@ -26,11 +26,15 @@ copiar('xlsx/dist/xlsx.full.min.js', 'xlsx.full.min.js');
 
 /* ---- Fuentes ---- */
 const fuentes = [
-  { paq: '@fontsource/manrope', familia: 'Manrope', pesos: [400, 500, 600, 700, 800] },
-  /* Archivo: grotesca con carácter institucional y cifras tabulares
-     buenas, que es lo que necesita una pantalla llena de montos.
-     Si la descarga falla, el CSS cae a Manrope y no se rompe nada. */
-  { paq: '@fontsource/archivo', familia: 'Archivo', pesos: [400, 500, 600, 700] }
+  /* DM Sans lleva el texto: humanista, abierta, cómoda de leer a
+     15px en un teléfono. */
+  { paq: '@fontsource/dm-sans', familia: 'DM Sans', pesos: [400, 500, 600, 700] },
+  /* Space Grotesk lleva las cifras y los títulos: cifras de ancho
+     fijo, cero cortado que no se confunde con la O, y un dibujo
+     con carácter propio para que el monto grande sea el que manda.
+     Si una descarga falla, el CSS cae a Manrope y no se rompe nada. */
+  { paq: '@fontsource/space-grotesk', familia: 'Space Grotesk', pesos: [500, 600, 700] },
+  { paq: '@fontsource/manrope', familia: 'Manrope', pesos: [500, 600, 700] }
 ];
 
 let css = '/* Fuentes locales: el APK no depende de Google Fonts */\n';

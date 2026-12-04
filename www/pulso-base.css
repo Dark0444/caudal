@@ -3,38 +3,47 @@
    ----------------------------------------------------------
    Pulso no administra dinero: lo observa. No hay saldos que
    cuadrar, no hay "disponible", no hay metas. Solo lo que de
-   verdad pasó. Por eso la pantalla se parece más a un monitor
-   que a un panel de control: una línea que late con el mes y
-   cifras alineadas en columna debajo.
+   verdad pasó.
+
+   El mes se lee como una baraja: una pregunta por carta, y se
+   pasan con el dedo. En lugar de una pared de nueve cifras
+   del mismo tamaño —donde todas pesan igual y por eso ninguna
+   pesa— cada carta tiene UNA cifra grande y dos apoyos. Eso
+   es lo que quiso decir con "una cosa a la vez".
 
    Tres ideas que mandan sobre el diseño:
    · El mes es la unidad. Todo se compara contra el mes pasado.
-   · Lunes y viernes son días de oficina y cuestan más. El
-     trazo los marca, porque ese patrón es suyo y es real.
+   · Lunes y viernes son días de oficina y cuestan más. Tienen
+     color propio, porque ese patrón es suyo y es real.
    · Nada se escribe a mano si el banco ya lo avisó.
    ========================================================== */
 
 :root{
-  /* Carbón neutro tibio. Caudal era azul marino frío; esto no
-     debe recordarlo ni de lejos. */
-  --fondo:#0E0E11;
-  --sup:#17171B;
-  --sup-2:#1F1F25;
-  --linea:rgba(255,255,255,.085);
-  --linea-2:rgba(255,255,255,.16);
+  /* Tinta violeta. Caudal era azul marino; la primera versión de
+     Pulso, carbón tibio con ámbar. Esto no debe recordar a
+     ninguno de los dos: cambia el fondo y cambia el acento. */
+  --fondo:#0B0A10;
+  --sup:#141221;
+  --sup-2:#1D1A2C;
+  --linea:rgba(176,168,255,.11);
+  --linea-2:rgba(176,168,255,.24);
 
-  --texto:#F4F3F1;
-  --texto-2:rgba(244,243,241,.62);
-  --texto-3:rgba(244,243,241,.36);
+  --texto:#F1EFFA;
+  --texto-2:rgba(241,239,250,.63);
+  --texto-3:rgba(241,239,250,.38);
 
-  /* Ámbar: el color del dinero que se mueve. Es la señal, y
-     se usa poco para que signifique algo cuando aparece. */
-  --senal:#F5C451;
-  --gasto:#FF7A6B;
-  --pago:#6FD6A8;
-  --trabajo:#7FB3FF;
+  /* Iris: el único acento de marca. Se usa poco —lo activo, lo
+     que se toca— para que signifique algo cuando aparece. */
+  --senal:#9A86FF;
+  --sobre-senal:#140C28;
 
-  --r-g:20px;   /* bloques grandes */
+  /* Los otros tres no son marca, son significado: solo aparecen
+     cuando hay algo que decir. */
+  --gasto:#FF7B8A;    /* gastaste más que antes */
+  --pago:#5FD9B0;     /* entró, o gastaste menos */
+  --trabajo:#58E0E8;  /* día de oficina */
+
+  --r-g:22px;   /* cartas */
   --r-m:13px;   /* controles */
   --r-p:9px;    /* marcas */
   --r-pill:999px;
@@ -50,7 +59,7 @@ html{background:var(--fondo)}
 body{
   background:var(--fondo);
   color:var(--texto);
-  font-family:Archivo,Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-family:'DM Sans',Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;
   font-size:15px;
   line-height:1.45;
   -webkit-font-smoothing:antialiased;
@@ -62,9 +71,10 @@ button{cursor:pointer}
 input,select,textarea{outline:none}
 a{color:var(--senal)}
 
-/* Toda cifra de dinero vive aquí. Tabulares para que dos
-   renglones se comparen sin leerlos. */
+/* Toda cifra de dinero vive aquí. Space Grotesk tiene cifras de
+   ancho fijo y un cero cortado que no se confunde con la O. */
 .cif{
+  font-family:'Space Grotesk','DM Sans',Manrope,system-ui,sans-serif;
   font-variant-numeric:tabular-nums;
   font-feature-settings:"tnum" 1;
   letter-spacing:-.02em;
@@ -73,6 +83,8 @@ a{color:var(--senal)}
 .oculto{display:none !important}
 .env{padding-left:var(--lado);padding-right:var(--lado)}
 
+:focus-visible{outline:2px solid var(--senal);outline-offset:2px;border-radius:4px}
+
 /* ---------- Cabecera ---------- */
 .cab{
   position:sticky;top:0;z-index:30;
@@ -80,9 +92,12 @@ a{color:var(--senal)}
   background:var(--fondo);
 }
 .cab-fila{display:flex;align-items:center;gap:10px;margin-bottom:12px}
-.cab-fila h1{font-size:19px;font-weight:600;letter-spacing:-.025em;flex:1}
-.cab-fila h1 small{display:block;font-size:11.5px;font-weight:500;color:var(--texto-3);
-  letter-spacing:0;margin-top:1px}
+.cab-fila h1{
+  font-family:'Space Grotesk','DM Sans',system-ui,sans-serif;
+  font-size:19px;font-weight:600;letter-spacing:-.03em;flex:1;
+}
+.cab-fila h1 small{display:block;font-size:11.5px;font-weight:400;color:var(--texto-3);
+  letter-spacing:0;margin-top:1px;font-family:'DM Sans',system-ui,sans-serif}
 .redondo{
   width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
   background:var(--sup);border:1px solid var(--linea);font-size:15px;position:relative;
@@ -102,61 +117,173 @@ a{color:var(--senal)}
 .mes-chip{
   flex:none;padding:7px 14px;border-radius:var(--r-pill);
   background:var(--sup);border:1px solid var(--linea);
-  font-size:13px;font-weight:600;color:var(--texto-2);white-space:nowrap;
+  font-size:13px;font-weight:500;color:var(--texto-2);white-space:nowrap;
   transition:background .18s,color .18s,border-color .18s;
 }
-.mes-chip.on{background:var(--texto);color:var(--fondo);border-color:var(--texto)}
+.mes-chip.on{background:var(--senal);color:var(--sobre-senal);border-color:var(--senal);font-weight:700}
 
 /* ---------- Vistas ---------- */
 .vista{display:none;padding:0 var(--lado)}
 .vista.on{display:block;animation:entra .3s var(--salto) both}
 @keyframes entra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 
-/* ---------- La cifra del mes ---------- */
+/* ==========================================================
+   LA BARAJA DEL MES
+   Cartas que se pasan con el dedo, una pregunta cada una.
+   Las pestañas de arriba dicen dónde estás y dejan saltar.
+   ========================================================== */
+.deck-tabs{
+  display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;
+  margin:2px calc(-1 * var(--lado)) 11px;padding:0 var(--lado);
+}
+.deck-tabs::-webkit-scrollbar{display:none}
+/* Pestañas de texto subrayado, no pastillas: arriba ya hay una fila
+   de pastillas (los meses) y dos filas iguales que hacen cosas
+   distintas se confunden. */
+.deck-tab{
+  flex:none;padding:5px 2px 7px;
+  font-size:12.5px;font-weight:500;color:var(--texto-3);white-space:nowrap;
+  border-bottom:2px solid transparent;
+  transition:color .2s,border-color .2s;
+}
+.deck-tab + .deck-tab{margin-left:16px}
+.deck-tab.on{color:var(--texto);border-bottom-color:var(--senal);font-weight:700}
+
+.deck{
+  display:flex;gap:12px;
+  overflow-x:auto;scrollbar-width:none;
+  scroll-snap-type:x mandatory;
+  margin:0 calc(-1 * var(--lado));padding:0 var(--lado) 4px;
+  scroll-padding-left:var(--lado);
+  -webkit-overflow-scrolling:touch;
+  /* Que la baraja llene la pantalla: si las cartas quedan cortas,
+     abajo se abre un vacío negro que hace ver la app a medio
+     cargar. Todas miden lo mismo y llegan cerca de la barra. */
+  min-height:420px;
+  min-height:clamp(380px, calc(100vh - 290px), 680px);
+  min-height:clamp(380px, calc(100dvh - 290px), 680px);
+}
+.deck::-webkit-scrollbar{display:none}
+/* El asomo de la carta siguiente es lo que dice "esto se desliza". */
+.carta{
+  flex:0 0 calc(100% - 26px);
+  scroll-snap-align:start;scroll-snap-stop:always;
+  background:var(--sup);border:1px solid var(--linea);
+  border-radius:var(--r-g);
+  padding:17px 16px 15px;
+  display:flex;flex-direction:column;
+  min-width:0;
+}
+.carta > h2{
+  font-size:11.5px;font-weight:500;color:var(--texto-2);
+  letter-spacing:.04em;text-transform:none;margin-bottom:10px;
+}
+/* La cifra que manda en la carta. Una sola por carta. */
+.carta .grande{
+  font-size:clamp(32px,10.5vw,46px);font-weight:600;line-height:1;
+  letter-spacing:-.045em;display:block;
+}
+.carta .bajo{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px;
+  font-size:12px;color:var(--texto-2);
+}
+.carta .crece{flex:1}
+.carta-scroll{
+  flex:1;min-height:0;
+  overflow-y:auto;overscroll-behavior:contain;
+  margin:0 -2px;padding:0 2px;
+}
+.carta-scroll::-webkit-scrollbar{width:0}
+/* Pie de carta: los apoyos, pequeños y en fila, pegados abajo para
+   que todas las cartas tengan el mismo esqueleto. */
+.apoyos{
+  display:grid;grid-template-columns:1fr 1fr;gap:0;
+  margin-top:auto;padding-top:14px;border-top:1px solid var(--linea);
+}
+.apoyos .dato{padding:11px 0 0}
+.apoyos .dato:nth-child(odd){border-right:1px solid var(--linea);padding-right:12px}
+.apoyos .dato:nth-child(even){padding-left:13px}
+.apoyos .dato:nth-child(n+3){margin-top:10px;border-top:1px solid var(--linea);padding-top:11px}
+
+.delta{
+  display:inline-flex;align-items:center;gap:4px;padding:3px 9px;
+  border-radius:var(--r-pill);font-size:11.5px;font-weight:700;
+  background:var(--sup-2);border:1px solid var(--linea);
+}
+.delta.sube{color:var(--gasto)}
+.delta.baja{color:var(--pago)}
+
+/* Barra partida: oficina contra descanso, en una sola línea. */
+.reparto{display:flex;height:9px;border-radius:5px;overflow:hidden;background:var(--sup-2);margin-top:4px}
+.reparto i{display:block;height:100%;transition:width .6s var(--salto)}
+.reparto-pie{display:flex;gap:14px;margin-top:9px;font-size:11px;color:var(--texto-3)}
+.reparto-pie span{display:inline-flex;align-items:center;gap:5px}
+.reparto-pie i{width:7px;height:7px;border-radius:2px;display:block}
+
+/* Su semana de un vistazo: siete columnas, lunes a domingo. */
+.semana{
+  display:grid;grid-template-columns:repeat(7,1fr);gap:6px;
+  align-items:end;margin-top:18px;
+  flex:1;min-height:84px;max-height:180px;
+}
+.semana div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:6px}
+.semana i{
+  display:block;width:100%;border-radius:4px 4px 2px 2px;background:var(--senal);
+  min-height:3px;transition:height .6s var(--salto);
+}
+.semana i.of{background:var(--trabajo)}
+.semana b{
+  display:block;text-align:center;font-size:10px;font-weight:500;
+  color:var(--texto-3);letter-spacing:.02em;
+}
+.semana b.of{color:var(--trabajo);font-weight:700}
+
+/* A dónde se fue lo que entró: una barra, cuatro tramos. */
+.flujo{display:flex;height:11px;border-radius:6px;overflow:hidden;background:var(--sup-2);margin-top:20px}
+.flujo i{display:block;height:100%;transition:width .6s var(--salto)}
+.punto-col{
+  display:inline-block;width:7px;height:7px;border-radius:2px;
+  margin-right:6px;vertical-align:1px;
+}
+
+/* ---------- La cifra del mes (tarjeta y hojas) ---------- */
 .cabeza{padding:6px 0 4px}
-.cabeza .rotulo{font-size:12px;font-weight:600;color:var(--texto-2);margin-bottom:4px}
+.cabeza .rotulo{font-size:12px;font-weight:500;color:var(--texto-2);margin-bottom:4px}
 .cabeza .monto{
   font-size:clamp(38px,12vw,54px);font-weight:600;line-height:1;
   letter-spacing:-.045em;
 }
 .cabeza .pie{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px;
   font-size:12.5px;color:var(--texto-2)}
-.delta{
-  display:inline-flex;align-items:center;gap:4px;padding:3px 9px;
-  border-radius:var(--r-pill);font-size:12px;font-weight:600;
-  background:var(--sup);border:1px solid var(--linea);
-}
-.delta.sube{color:var(--gasto)}
-.delta.baja{color:var(--pago)}
 
 /* ---------- La línea de pulso ----------
-   Un trazo por día del mes. Los días sin gasto son línea
-   plana; los días con gasto, una deflexión. Así el mes se lee
-   de un vistazo como un latido, y los lunes y viernes —los de
-   oficina— se notan solos. */
-.pulso{margin:14px 0 2px;position:relative}
-.pulso svg{display:block;width:100%;height:92px;overflow:visible}
+   Un trazo por día del mes dentro de la primera carta. Los días
+   sin gasto son línea plana; los días con gasto, una deflexión.
+   Así el mes se lee de un vistazo como un latido. */
+/* El trazo crece con la carta: cuanto más alto, más se separa un
+   día caro de uno tranquilo, que es justo lo que se viene a ver. */
+.pulso{margin:13px 0 2px;position:relative;flex:1;display:flex;flex-direction:column;min-height:0}
+.pulso svg{display:block;width:100%;flex:1 1 0;min-height:78px;max-height:190px;overflow:visible}
 .pulso .base{stroke:var(--linea-2);stroke-width:1;fill:none}
 .pulso .trazo{
-  stroke:var(--senal);stroke-width:1.9;fill:none;
+  stroke:var(--senal);stroke-width:2;fill:none;
   stroke-linejoin:round;stroke-linecap:round;
-  filter:none;
 }
-.pulso .relleno{fill:url(#degPulso);opacity:.16}
+.pulso .relleno{fill:url(#degPulso);opacity:.2}
 .pulso .hoy-linea{stroke:var(--texto);stroke-width:1;stroke-dasharray:2 3;opacity:.5}
-.pulso .oficina{fill:var(--trabajo);opacity:.17}
+.pulso .oficina{fill:var(--trabajo);opacity:.22}
 .pulso .punta{fill:var(--senal)}
 .pulso-pie{
   display:flex;justify-content:space-between;align-items:baseline;
   font-size:10.5px;color:var(--texto-3);margin-top:5px;
 }
-.pulso-leyenda{display:flex;gap:13px;font-size:10.5px;color:var(--texto-3);margin-top:8px}
+.pulso-leyenda{display:flex;gap:13px;font-size:10.5px;color:var(--texto-3);margin-top:7px}
 .pulso-leyenda span{display:inline-flex;align-items:center;gap:5px}
 .pulso-leyenda i{width:7px;height:7px;border-radius:2px;display:block}
 .pulso-sel{
   margin-top:9px;font-size:12px;color:var(--texto-2);min-height:17px;line-height:1.45;
 }
-.pulso-sel b{color:var(--texto);font-weight:600}
+.pulso-sel b{color:var(--texto);font-weight:700}
 .marcar-of{
   display:inline-block;margin-left:9px;padding:3px 10px;border-radius:var(--r-pill);
   background:var(--sup-2);border:1px solid var(--linea);
@@ -164,13 +291,17 @@ a{color:var(--senal)}
 }
 .marcar-of.on{background:transparent;border-color:var(--trabajo);color:var(--trabajo)}
 
-/* ---------- Secciones ---------- */
+/* ---------- Secciones (fuera de la baraja) ---------- */
 .titulo{
   display:flex;align-items:baseline;gap:10px;
   margin:26px 0 11px;
 }
-.titulo h2{font-size:13px;font-weight:700;letter-spacing:-.01em;flex:1}
-.titulo .acc{font-size:12px;color:var(--senal);font-weight:600}
+.titulo h2{
+  font-family:'Space Grotesk','DM Sans',system-ui,sans-serif;
+  font-size:13.5px;font-weight:600;letter-spacing:-.015em;flex:1;
+}
+.titulo .acc{font-size:12px;color:var(--senal);font-weight:500}
+.carta .titulo{margin:16px 0 8px}
 
 /* ---------- Barras de categoría ---------- */
 .cats{display:flex;flex-direction:column}
@@ -188,24 +319,32 @@ a{color:var(--senal)}
    la fila sin meter un emoji que no aporta nada. */
 .cat-ico:empty{width:9px;height:9px;border-radius:3px;background:currentColor !important}
 .cat-fila:has(> .cat-ico:empty){grid-template-columns:9px 1fr auto}
+/* Filas sin marca a la izquierda (las cuotas): dos columnas, o el
+   nombre se mete en la columna del icono y se corta a cuatro letras. */
+.cat-fila.sinico{grid-template-columns:1fr auto}
 .cat-cuerpo{min-width:0}
-.cat-cuerpo .n{font-size:13.5px;font-weight:600;display:flex;align-items:baseline;gap:7px;
+.cat-cuerpo .n{font-size:13.5px;font-weight:500;display:flex;align-items:baseline;gap:7px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cat-cuerpo .n em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.cat-cuerpo .n em{font-style:normal;font-size:11px;color:var(--texto-3);font-weight:500}
-.cat-barra{height:3px;border-radius:2px;background:var(--linea);margin-top:6px;overflow:hidden}
+.cat-cuerpo .n em{font-style:normal;font-size:11px;color:var(--texto-3);font-weight:400}
+/* display:block es obligatorio: es un <span>, y a un elemento en
+   línea no se le aplica la altura. Sin esto la barra mide cero y
+   la proporción —que es justo para lo que está— no se ve nunca. */
+.cat-barra{display:block;height:4px;border-radius:2px;background:var(--sup-2);
+  margin-top:6px;overflow:hidden}
 .cat-barra i{display:block;height:100%;border-radius:2px;transition:width .6s var(--salto)}
 .cat-monto{font-size:13.5px;font-weight:600;text-align:right}
 .cat-monto em{display:block;font-style:normal;font-size:10.5px;color:var(--texto-3);
-  font-weight:500;margin-top:1px}
+  font-weight:400;margin-top:1px}
 
 /* ---------- Tarjetas de dato ---------- */
 .datos{display:grid;grid-template-columns:1fr 1fr;gap:0;border-top:1px solid var(--linea)}
-.dato{padding:13px 0 12px;border-bottom:1px solid var(--linea)}
-.dato:nth-child(odd){border-right:1px solid var(--linea);padding-right:14px}
-.dato:nth-child(even){padding-left:15px}
-.dato .k{font-size:11px;color:var(--texto-2);font-weight:600}
-.dato .v{font-size:19px;font-weight:600;margin-top:3px;letter-spacing:-.03em}
+.datos > .dato{padding:13px 0 12px;border-bottom:1px solid var(--linea)}
+.datos > .dato:nth-child(odd){border-right:1px solid var(--linea);padding-right:14px}
+.datos > .dato:nth-child(even){padding-left:15px}
+.dato .k{font-size:11px;color:var(--texto-2);font-weight:500}
+.dato .v{font-size:19px;font-weight:600;margin-top:3px;letter-spacing:-.03em;
+  font-family:'Space Grotesk','DM Sans',system-ui,sans-serif}
 .dato .s{font-size:10.5px;color:var(--texto-3);margin-top:2px}
 
 /* ---------- Movimientos ---------- */
@@ -216,7 +355,7 @@ a{color:var(--senal)}
 .dia-sep .d{flex:1;font-size:11.5px;font-weight:700;color:var(--texto-2)}
 .dia-sep .t{font-size:11.5px;font-weight:600;color:var(--texto-3)}
 .dia-sep.trabajo .d::after{
-  content:'oficina';margin-left:8px;font-size:9.5px;font-weight:600;
+  content:'oficina';margin-left:8px;font-size:9.5px;font-weight:700;
   color:var(--trabajo);letter-spacing:.02em;
 }
 .mov{
@@ -240,12 +379,17 @@ a{color:var(--senal)}
 }
 .mov .val{font-size:14.5px;font-weight:600;text-align:right;flex:none}
 .mov .val em{display:block;font-style:normal;font-size:10px;color:var(--texto-3);
-  font-weight:500;margin-top:1px}
+  font-weight:400;margin-top:1px}
 .mov.sinver .cara{box-shadow:0 0 0 2px var(--senal)}
+
+/* ---------- Cuotas: puntos, no texto ---------- */
+.pips{display:flex;gap:4px;margin-top:7px}
+.pips i{flex:1;height:5px;border-radius:3px;background:var(--sup-2);max-width:30px}
+.pips i.lleno{background:var(--senal)}
 
 /* ---------- Vacío ---------- */
 .vacio{
-  text-align:center;padding:46px 20px;color:var(--texto-3);font-size:13.5px;line-height:1.6;
+  text-align:center;padding:38px 20px;color:var(--texto-3);font-size:13.5px;line-height:1.6;
 }
 .vacio b{display:block;color:var(--texto-2);font-size:15px;font-weight:600;margin-bottom:6px}
 
@@ -254,17 +398,17 @@ a{color:var(--senal)}
   position:fixed;left:0;right:0;bottom:0;z-index:40;
   display:grid;grid-template-columns:repeat(4,1fr);
   padding:9px var(--lado) calc(9px + var(--piso));
-  background:rgba(14,14,17,.93);
+  background:color-mix(in srgb, var(--fondo) 93%, transparent);
   backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
   border-top:1px solid var(--linea);
 }
 .barra button{
   display:flex;flex-direction:column;align-items:center;gap:4px;
-  font-size:10px;font-weight:600;color:var(--texto-3);padding:4px 0;
+  font-size:10px;font-weight:500;color:var(--texto-3);padding:4px 0;
   transition:color .18s;
 }
 .barra button .g{width:21px;height:21px;display:block;opacity:.6;transition:opacity .18s}
-.barra button.on{color:var(--texto)}
+.barra button.on{color:var(--senal);font-weight:700}
 .barra button.on .g{opacity:1}
 
 /* El botón de agregar a mano. Va discreto a propósito: lo normal
@@ -273,17 +417,17 @@ a{color:var(--senal)}
 .mas{
   position:fixed;right:var(--lado);bottom:calc(92px + var(--piso));z-index:41;
   width:50px;height:50px;border-radius:50%;
-  background:var(--senal);color:#1C1403;
+  background:var(--senal);color:var(--sobre-senal);
   font-size:26px;font-weight:400;line-height:1;
   display:grid;place-items:center;
-  box-shadow:0 7px 22px rgba(0,0,0,.45);
+  box-shadow:0 7px 22px rgba(0,0,0,.5);
   transition:transform .16s var(--salto);
 }
 .mas:active{transform:scale(.9)}
 
 /* ---------- Hojas ---------- */
 .velo{
-  position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.62);
+  position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.66);
   opacity:0;pointer-events:none;transition:opacity .26s;
   backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
 }
@@ -301,17 +445,20 @@ a{color:var(--senal)}
   width:38px;height:4px;border-radius:2px;background:var(--linea-2);
   margin:4px auto 15px;
 }
-.hoja h3{font-size:17px;font-weight:600;letter-spacing:-.02em;margin-bottom:3px}
+.hoja h3{
+  font-family:'Space Grotesk','DM Sans',system-ui,sans-serif;
+  font-size:17px;font-weight:600;letter-spacing:-.025em;margin-bottom:3px;
+}
 .hoja .sub{font-size:12.5px;color:var(--texto-3);margin-bottom:17px}
 
 .campo{margin-bottom:14px}
-.campo label{display:block;font-size:11.5px;font-weight:600;color:var(--texto-2);margin-bottom:6px}
+.campo label{display:block;font-size:11.5px;font-weight:500;color:var(--texto-2);margin-bottom:6px}
 .campo input,.campo select,.campo textarea{
   width:100%;padding:12px 13px;border-radius:var(--r-m);
   background:var(--sup-2);border:1px solid var(--linea);font-size:15px;
   transition:border-color .18s;
 }
-.campo input:focus,.campo select:focus,.campo textarea:focus{border-color:var(--linea-2)}
+.campo input:focus,.campo select:focus,.campo textarea:focus{border-color:var(--senal)}
 .campo input.cif{font-size:21px;font-weight:600}
 .campo textarea{resize:vertical;min-height:72px;font-size:13px;line-height:1.5}
 label.boton{cursor:pointer}
@@ -319,14 +466,18 @@ label.boton{cursor:pointer}
 .opciones{display:flex;flex-wrap:wrap;gap:7px}
 .opcion{
   padding:8px 13px;border-radius:var(--r-pill);background:var(--sup-2);
-  border:1px solid var(--linea);font-size:13px;font-weight:600;color:var(--texto-2);
+  border:1px solid var(--linea);font-size:13px;font-weight:500;color:var(--texto-2);
   transition:background .18s,color .18s,border-color .18s;
 }
-.opcion.on{background:var(--senal);color:#1C1403;border-color:var(--senal)}
+.opcion.on{background:var(--senal);color:var(--sobre-senal);border-color:var(--senal);font-weight:700}
+/* Los filtros de la lista son un ajuste, no una decisión: si se
+   pintan de iris compiten con la tira de meses y con el botón de
+   guardar, y la pantalla se llena de morado sin jerarquía. */
+.filtros .opcion.on{background:var(--sup-2);color:var(--texto);border-color:var(--linea-2)}
 
 .boton{
   width:100%;padding:14px;border-radius:var(--r-m);background:var(--senal);
-  color:#1C1403;font-size:15px;font-weight:700;margin-top:6px;
+  color:var(--sobre-senal);font-size:15px;font-weight:700;margin-top:6px;
   transition:transform .14s var(--salto),opacity .18s;
 }
 .boton:active{transform:scale(.985)}
@@ -344,10 +495,11 @@ label.boton{cursor:pointer}
   background:var(--sup-2);border:1px solid var(--linea-2);
   font-size:13px;line-height:1.45;text-align:center;
   opacity:0;pointer-events:none;transition:opacity .22s,transform .22s var(--salto);
-  box-shadow:0 10px 34px rgba(0,0,0,.5);
+  box-shadow:0 10px 34px rgba(0,0,0,.55);
 }
 .aviso.on{opacity:1;transform:translate(-50%,0)}
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important}
+  .deck{scroll-behavior:auto}
 }

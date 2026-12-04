@@ -141,7 +141,7 @@ function pintarMes(){
   }else if(r.total > 0){
     pie.push('<span>no hay mes anterior con qué comparar</span>');
   }
-  if(r.esMesActual) pie.push(`<span style="color:var(--texto-3)">· día ${r.transcurridos} de ${r.dias}</span>`);
+  if(r.esMesActual) pie.push(`<span style="color:var(--texto-3)">día ${r.transcurridos} de ${r.dias}</span>`);
   $('mesPie').innerHTML = pie.join('');
 
   pintarPulso(r);
@@ -296,31 +296,152 @@ $('catsLista').onclick = e => {
   pintarMovs();
 };
 
-/* ---------- El mes en números ---------- */
+/* ---------- El mes en números, repartido entre las cartas ----------
+   Antes eran nueve cuadros iguales, uno al lado del otro: todos
+   del mismo tamaño, así que ninguno destacaba y había que leerlos
+   todos para encontrar el que importaba. Ahora cada carta tiene
+   una cifra grande —su respuesta— y debajo los apoyos en chico.
+   No se perdió ningún dato: solo cambió de sitio. */
+const apoyo = (k, v, s, color) =>
+  `<div class="dato"><div class="k">${
+    color ? `<span class="punto-col" style="background:${color}"></span>` : ''}${k}</div>` +
+  `<div class="v cif">${v}</div><div class="s">${s || ''}</div></div>`;
+
+/* Su semana de un vistazo. Lunes y viernes son días de oficina y
+   cuestan más; con siete columnas eso se ve sin leer nada. */
+function pintarSemana(){
+  const LETRAS = ['L','M','M','J','V','S','D'];
+  const ORDEN  = [1, 2, 3, 4, 5, 6, 0];          // la semana arranca en lunes
+  const suma = [0,0,0,0,0,0,0];
+  P.movsDe(mesSel).forEach(m => {
+    if(P.GASTADO.indexOf(m.tipo) < 0) return;
+    suma[P.diaSemana(m.fecha)] += m.monto;
+  });
+  const tope = Math.max(...suma, 0);
+  $('ritmoSemana').innerHTML = ORDEN.map((d, i) => {
+    const alto = tope > 0 ? Math.max(1.5, suma[d] / tope * 86) : 1.5;
+    const of = P.D.cfg.diasOficina.indexOf(d) >= 0;
+    return `<div title="${LETRAS[i]} · ${P.fmt(suma[d])}">` +
+           `<i class="${of ? 'of' : ''}" style="height:${alto.toFixed(1)}%"></i>` +
+           `<b class="${of ? 'of' : ''}">${LETRAS[i]}</b></div>`;
+  }).join('');
+}
+
 function pintarDatos(r, c){
-  const d = [];
-  d.push(['Promedio por día', P.fmt(r.promedio), `${r.transcurridos} ${r.transcurridos === 1 ? 'día' : 'días'}`]);
-  if(r.esMesActual) d.push(['Va camino a', P.fmt(r.proyeccion), 'si sigues a este ritmo']);
-  else d.push(['Movimientos', String(r.cuantos), 'en el mes']);
-  d.push(['Días que gastaste', `${r.diasConGasto} de ${r.transcurridos}`,
-          r.diasConGasto ? `${(r.diasConGasto / Math.max(r.transcurridos,1) * 100).toFixed(0)}% de los días` : '']);
-  d.push(['Día más caro',
+  /* --- Carta 1: lo que llevas --- */
+  const g = [apoyo('Promedio por día', P.fmt(r.promedio),
+                   `${r.transcurridos} ${r.transcurridos === 1 ? 'día' : 'días'}`)];
+  g.push(r.esMesActual
+    ? apoyo('Va camino a', P.fmt(r.proyeccion), 'si sigues a este ritmo')
+    : apoyo('Movimientos', String(r.cuantos), 'en el mes'));
+  $('apGasto').innerHTML = g.join('');
+
+  /* --- Carta 3: oficina y descanso --- */
+  const pctOfi = r.total > 0 ? (r.trabajo / r.total * 100) : 0;
+  $('ritmoOficina').textContent = P.fmt(r.trabajo);
+  $('ritmoPie').textContent = r.total > 0
+    ? `${pctOfi.toFixed(0)}% de lo del mes se te fue en días de oficina`
+    : 'todavía no hay gastos este mes';
+  const bar = $('repartoBar').children;
+  bar[0].style.cssText = `width:${pctOfi.toFixed(1)}%;background:var(--trabajo)`;
+  bar[1].style.cssText = `width:${(100 - pctOfi).toFixed(1)}%;background:var(--senal)`;
+  $('repOfi').textContent = P.fmt(r.trabajo);
+  $('repDesc').textContent = P.fmt(r.personal);
+  pintarSemana();
+  $('apRitmo').innerHTML =
+    apoyo('Días que gastaste', `${r.diasConGasto} de ${r.transcurridos}`,
+          r.diasConGasto ? `${(r.diasConGasto / Math.max(r.transcurridos,1) * 100).toFixed(0)}% de los días` : '') +
+    apoyo('Día más caro',
           r.picoDia ? P.fechaLarga(`${mesSel}-${String(r.picoDia).padStart(2,'0')}`).split(' ').slice(0,2).join(' ') : '—',
-          r.picoDia ? P.fmt(r.picoMonto) : 'sin gastos']);
-  d.push(['De oficina', P.fmt(r.trabajo),
-          r.total > 0 ? `${(r.trabajo / r.total * 100).toFixed(0)}% del mes` : '']);
-  d.push(['De descanso', P.fmt(r.personal),
-          r.total > 0 ? `${(r.personal / r.total * 100).toFixed(0)}% del mes` : '']);
-  if(r.totalIngresos > 0)
-    d.push(['Entró', P.fmt(r.totalIngresos), `${r.cuantosIngresos} ${r.cuantosIngresos === 1 ? 'entrada' : 'entradas'}`]);
-  if(r.totalIngresos > 0)
-    d.push([r.queda >= 0 ? 'Te sobró' : 'Te faltó', P.fmt(Math.abs(r.queda)),
-            'entró menos lo que salió']);
-  if(r.totalEnvios > 0) d.push(['Enviado', P.fmt(r.totalEnvios), 'transferencias a otros']);
-  if(r.totalPagos > 0) d.push(['Pagos a la tarjeta', P.fmt(r.totalPagos), 'no cuentan como gasto']);
-  $('mesDatos').innerHTML = d.map(([k, v, s]) =>
-    `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${s || ''}</div></div>`
-  ).join('');
+          r.picoDia ? P.fmt(r.picoMonto) : 'sin gastos');
+
+  /* --- Carta 4: entró y salió --- */
+  if(r.totalIngresos > 0){
+    $('dineroRotulo').textContent = 'Entró este mes';
+    $('dineroTotal').textContent = P.fmt(r.totalIngresos);
+    $('dineroPie').innerHTML =
+      `<span>${r.cuantosIngresos} ${r.cuantosIngresos === 1 ? 'entrada' : 'entradas'}</span>` +
+      `<span class="delta ${r.queda >= 0 ? 'baja' : 'sube'}">${r.queda >= 0 ? 'te sobró' : 'te faltó'} ${P.fmt(Math.abs(r.queda))}</span>`;
+  }else{
+    $('dineroRotulo').textContent = 'Salió este mes';
+    $('dineroTotal').textContent = P.fmt(r.total + r.totalEnvios + r.totalPagos);
+    $('dineroPie').innerHTML = '<span>no hay entradas registradas en el mes</span>';
+  }
+  /* Una barra con lo que entró y a dónde se fue. Los colores de los
+     tramos son los mismos puntitos que llevan los apoyos de abajo,
+     para no repetir la leyenda dos veces. */
+  const CG = 'var(--senal)';
+  const CE = 'color-mix(in srgb, var(--senal) 52%, var(--sup-2))';
+  const CP = 'color-mix(in srgb, var(--senal) 26%, var(--sup-2))';
+  const CS = 'var(--pago)';
+  const tramos = [[r.total, CG], [r.totalEnvios, CE], [r.totalPagos, CP],
+                  [Math.max(0, r.queda), CS]];
+  const base = tramos.reduce((a, t) => a + t[0], 0);
+  $('flujoBar').innerHTML = base > 0
+    ? tramos.map(([v, c]) => `<i style="width:${(v / base * 100).toFixed(2)}%;background:${c}"></i>`).join('')
+    : '';
+  $('apDinero').innerHTML =
+    apoyo('Gastado', P.fmt(r.total), 'compras y retiros', CG) +
+    apoyo('Enviado', P.fmt(r.totalEnvios), 'transferencias a otros', CE) +
+    apoyo('Pagos a la tarjeta', P.fmt(r.totalPagos), 'no cuentan como gasto', CP) +
+    apoyo(r.queda >= 0 ? 'Te sobró' : 'Te faltó', P.fmt(Math.abs(r.queda)),
+          'entró menos lo que salió', r.queda >= 0 ? CS : 'var(--gasto)');
+
+  /* --- Carta 6: un vistazo a la tarjeta --- */
+  pintarTcEnMes();
+}
+
+/* El resumen de la tarjeta dentro de la baraja del mes. Es la misma
+   verdad que pinta la vista Tarjeta; aquí solo lo esencial. */
+function pintarTcEnMes(){
+  const t = P.estadoTarjeta();
+  if(!t){
+    $('mesTcDeuda').textContent = '—';
+    $('mesTcPie').innerHTML = '<span>no tienes una tarjeta configurada</span>';
+    $('apTc').innerHTML = '';
+    return;
+  }
+  $('mesTcDeuda').textContent = P.fmt(t.estimado);
+  const pie = [];
+  if(t.alCorriente){
+    pie.push('<span class="delta baja">al día</span>');
+    pie.push(`<span>nada que pagar${t.proxCorte ? ' · corta el ' + P.fechaLarga(t.proxCorte) : ''}</span>`);
+  }else{
+    pie.push(`<span class="delta sube">paga ${P.fmt(t.aPagar)}</span>`);
+    if(t.fechaPago) pie.push(`<span>${t.pagoEstimado ? 'hacia el' : 'antes del'} ${P.fechaLarga(t.fechaPago)}</span>`);
+  }
+  $('mesTcPie').innerHTML = pie.join('');
+
+  /* Cuánto del límite llevas usado. */
+  const pct = t.limite > 0 ? Math.min(100, t.usado * 100) : 0;
+  $('tcUso').firstElementChild.style.cssText =
+    `width:${pct.toFixed(1)}%;background:${pct >= 80 ? 'var(--gasto)' : 'var(--senal)'}`;
+  $('tcUsoPie').innerHTML = t.limite > 0
+    ? `<span>usado <b>${P.fmt(t.estimado)}</b> de ${P.fmt0(t.limite)}</span>` +
+      `<span style="color:var(--texto-3)">${pct.toFixed(0)}% del límite</span>`
+    : '<span>sin límite registrado</span>';
+
+  /* Las cuotas vivas, con los puntitos de cuántas llevas. */
+  $('mesTcCuotas').innerHTML = !t.cuotas.length
+    ? '<div class="vacio" style="padding:26px 10px">Sin cuotas activas.</div>'
+    : t.cuotas.map(q => {
+        const pips = Array.from({length: Math.min(q.total, 18)},
+          (_, i) => `<i class="${i < q.pagadas ? 'lleno' : ''}"></i>`).join('');
+        return `<div class="cat-fila sinico">
+          <span class="cat-cuerpo">
+            <span class="n">${esc(q.nombre)}<em>${P.fmt(q.monto)} al mes</em></span>
+            <span class="pips">${pips}</span>
+          </span>
+          <span class="cat-monto cif">${P.fmt(q.restante)}<em>${
+            q.listo ? 'pagada' : q.pagadas + ' de ' + q.total}</em></span>
+        </div>`;
+      }).join('');
+
+  $('apTc').innerHTML =
+    apoyo('Disponible', P.fmt(t.disponible),
+          t.limite ? `${((1 - t.usado) * 100).toFixed(0)}% de ${P.fmt0(t.limite)}` : '') +
+    apoyo('Falta en cuotas', P.fmt(t.comprometido),
+          t.comprometido > 0 ? 'se irá cobrando mes a mes' : 'no tienes cuotas activas');
 }
 
 /* ---------- Comercios ---------- */
@@ -1196,6 +1317,48 @@ document.querySelector('.barra').onclick = e => {
   const b = e.target.closest('[data-v]'); if(!b) return;
   irA(b.dataset.v); vibrar(8);
 };
+
+/* ---------- La baraja del mes ----------
+   Las cartas se pasan con el dedo y las pestañas van siguiendo.
+   Tocar una pestaña lleva a su carta. Pasar carta no entra en el
+   historial a propósito: el gesto de atrás es para salir de una
+   hoja o cambiar de pestaña, no para deshacer un deslizamiento. */
+function cartaVisible(){
+  const d = $('deck'), cartas = [...d.children];
+  if(!cartas.length) return 0;
+  /* La que más cerca esté del borde izquierdo del carril. */
+  let mejor = 0, dist = Infinity;
+  cartas.forEach((c, i) => {
+    const v = Math.abs(c.offsetLeft - d.scrollLeft);
+    if(v < dist){ dist = v; mejor = i; }
+  });
+  return mejor;
+}
+function marcarPestana(){
+  const i = cartaVisible();
+  const tabs = [...$('deckTabs').children];
+  tabs.forEach((t, n) => t.classList.toggle('on', n === i));
+  /* Si la pestaña activa se salió de vista, acercarla. */
+  const t = tabs[i];
+  if(t) t.scrollIntoView({block:'nearest', inline:'nearest', behavior:'smooth'});
+}
+function irACarta(i){
+  const d = $('deck'), c = d.children[i];
+  if(!c) return;
+  d.scrollTo({left: c.offsetLeft, behavior:'smooth'});
+  /* No esperamos al scroll: la pestaña responde al toque al instante. */
+  [...$('deckTabs').children].forEach((t, n) => t.classList.toggle('on', n === i));
+}
+$('deckTabs').onclick = e => {
+  const b = e.target.closest('[data-c]'); if(!b) return;
+  irACarta([...$('deckTabs').children].indexOf(b)); vibrar(6);
+};
+let relojDeck = null;
+$('deck').addEventListener('scroll', () => {
+  clearTimeout(relojDeck);
+  relojDeck = setTimeout(marcarPestana, 70);
+}, {passive:true});
+$('irTarjeta').onclick = () => { irA('tarjeta'); vibrar(8); };
 
 function pintarVista(){
   if(vistaSel === 'mes') pintarMes();

@@ -523,6 +523,174 @@ await seccion('11. COMPROBACIÓN INTERNA', async () => {
     await p.cerrarCtx();
 });
 
+/* ---------- 12. La baraja del mes ----------
+   La pantalla del mes son seis cartas que se pasan con el dedo.
+   Lo que se puede romper: que una carta no exista, que la pestaña
+   no siga al dedo, que tocar la pestaña no lleve a su carta, o que
+   deslizar se cuele en el historial y el gesto de atrás deje de
+   servir para volver de pestaña. */
+console.log('\n12. LA BARAJA DEL MES\n');
+await seccion('12. LA BARAJA DEL MES', async () => {
+  const p = await pagina();
+  const CARTAS = ['gasto','rubros','ritmo','dinero','comercios','tc'];
+
+  const hay = await mirar(p, c => c.map(x => !!document.getElementById('c-' + x)), CARTAS);
+  ok(Array.isArray(hay) && hay.every(Boolean), 'están las seis cartas',
+     Array.isArray(hay) ? hay.filter(Boolean).length + ' de 6' : 'no se pudo leer');
+
+  const tabs = await contar(p, '#deckTabs .deck-tab');
+  ok(tabs === CARTAS.length, 'una pestaña por carta', tabs + ' pestañas');
+
+  /* Tocar cada pestaña tiene que llevar a SU carta y marcarla. */
+  const fallas = [];
+  for(let i = 0; i < CARTAS.length; i++){
+    await clic(p, `#deckTabs .deck-tab:nth-child(${i + 1})`, 650);
+    const e = await mirar(p, n => {
+      const d = document.getElementById('deck');
+      const c = d.children[n];
+      const r = c.getBoundingClientRect(), rd = d.getBoundingClientRect();
+      return {visible: r.left < rd.right - 40 && r.right > rd.left + 40,
+              marcada: document.querySelectorAll('#deckTabs .deck-tab')[n].classList.contains('on')};
+    }, i);
+    if(!e.visible) fallas.push(CARTAS[i] + ': la carta no se ve');
+    if(!e.marcada) fallas.push(CARTAS[i] + ': la pestaña no queda marcada');
+  }
+  ok(fallas.length === 0, 'cada pestaña lleva a su carta y queda marcada',
+     fallas.length ? fallas.join(' · ') : 'las 6');
+
+  /* Deslizar con el dedo: la pestaña tiene que seguirlo sola. */
+  await mirar(p, () => {
+    const d = document.getElementById('deck');
+    d.scrollTo({left: d.children[1].offsetLeft, behavior:'instant'});
+  });
+  await p.waitForTimeout(400);
+  const sigue = await mirar(p, () =>
+    [...document.querySelectorAll('#deckTabs .deck-tab')].findIndex(t => t.classList.contains('on')));
+  ok(sigue === 1, 'al deslizar, la pestaña sigue al dedo', 'quedó en la ' + sigue);
+
+  /* Pasar carta NO es navegar: no debe entrar en el historial, o el
+     gesto de atrás se gastaría deshaciendo deslizamientos. */
+  await clic(p, '.barra [data-v="movs"]', 500);
+  await atrasGesto(p);
+  const vuelta = await mirar(p, () => (document.querySelector('.vista.on') || {}).id);
+  ok(vuelta === 'v-mes', 'deslizar no se mete en el historial: atrás vuelve al mes', vuelta);
+
+  /* El botón de la última carta lleva a la vista Tarjeta. */
+  await clic(p, '#deckTabs .deck-tab:nth-child(6)', 600);
+  await clic(p, '#irTarjeta', 600);
+  const enTc = await mirar(p, () => (document.querySelector('.vista.on') || {}).id);
+  ok(enTc === 'v-tarjeta', '"Ver la tarjeta" abre la tarjeta', enTc);
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
+/* ---------- 13. No se perdió ningún dato al rediseñar ----------
+   El riesgo real de mover la pantalla entera es que una cifra se
+   quede en el camino sin que nadie lo note. Esta lista es la de la
+   pantalla vieja: si alguna deja de aparecer, falla. */
+console.log('\n13. NO SE PERDIÓ NINGÚN DATO\n');
+await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
+  const p = await pagina();
+  const DEBEN = ['Promedio por día','Días que gastaste','Día más caro','Gastado',
+                 'Enviado','Pagos a la tarjeta','Te sobró','oficina','descanso'];
+  const texto = await mirar(p, () => document.getElementById('v-mes').innerText);
+  const faltan = DEBEN.filter(k => !String(texto).toLowerCase().includes(k.toLowerCase()));
+  ok(faltan.length === 0, 'siguen todas las cifras de la pantalla vieja',
+     faltan.length ? 'falta: ' + faltan.join(', ') : DEBEN.length + ' de ' + DEBEN.length);
+
+  /* Y que cuadren con el motor, no solo que estén escritas. */
+  const e = await mirar(p, mes => {
+    const P = window.Pulso, r = P.resumenMes(mes);
+    const leer = s => {
+      const el = document.getElementById(s);
+      return el ? parseFloat(el.textContent.replace(/[^0-9.,]/g,'').replace(/,/g,'')) || 0 : null;
+    };
+    return {total: r.total, pantalla: leer('mesTotal'),
+            trabajo: r.trabajo, ofiPantalla: leer('ritmoOficina'),
+            suma: Math.round((r.trabajo + r.personal) * 100) / 100,
+            ingresos: r.totalIngresos, entroPantalla: leer('dineroTotal')};
+  }, p.mesProbado);
+  ok(Math.abs(e.total - e.pantalla) < 0.02, 'la cifra grande del mes es la del motor');
+  ok(Math.abs(e.trabajo - e.ofiPantalla) < 0.02, 'la de oficina también', `${e.ofiPantalla} vs ${e.trabajo}`);
+  ok(Math.abs(e.suma - Math.round(e.total * 100) / 100) < 0.02,
+     'oficina + descanso da el total del mes', `${e.suma} vs ${e.total}`);
+  if(e.ingresos > 0)
+    ok(Math.abs(e.ingresos - e.entroPantalla) < 0.02, 'lo que entró es lo del motor');
+
+  /* La barra de "a dónde se fue" tiene que repartir el 100%. */
+  const flujo = await mirar(p, () => {
+    const t = [...document.querySelectorAll('#flujoBar i')]
+      .map(i => parseFloat(i.style.width) || 0);
+    return {tramos: t.length, suma: Math.round(t.reduce((a,b)=>a+b,0))};
+  });
+  ok(flujo.tramos === 0 || Math.abs(flujo.suma - 100) <= 1,
+     'la barra de entró y salió reparte el 100%', flujo.suma + '%');
+
+  /* Las barras de proporción tienen que medirse: si son <span> sin
+     display:block la altura se ignora y quedan invisibles. */
+  const barras = await mirar(p, () => {
+    const b = [...document.querySelectorAll('.cat-barra')];
+    const planas = b.filter(x => x.getBoundingClientRect().height < 2).length;
+    return {total: b.length, planas};
+  });
+  ok(barras.total > 0 && barras.planas === 0, 'las barras de proporción se ven',
+     `${barras.total - barras.planas} de ${barras.total} con altura`);
+
+  /* Un nombre aplastado dentro de la columna del icono se corta a
+     cuatro letras ("CLICK CHIMALTENANGO" → "CLIC"). No es el corte
+     normal con puntos: es la fila mal armada. Se caza midiendo que
+     el nombre tenga de verdad sitio en su fila. */
+  await clic(p, '#deckTabs .deck-tab:nth-child(6)', 600);
+  const aplastados = await mirar(p, () => {
+    const malos = [];
+    document.querySelectorAll('.vista.on .cat-fila').forEach(f => {
+      const c = f.querySelector('.cat-cuerpo'); if(!c) return;
+      const af = f.getBoundingClientRect().width, ac = c.getBoundingClientRect().width;
+      if(af > 0 && ac / af < 0.45)
+        malos.push('"' + c.textContent.trim().slice(0,16) + '" ' + Math.round(ac / af * 100) + '%');
+    });
+    return malos;
+  });
+  ok(aplastados.length === 0, 'ningún nombre queda aplastado en su fila',
+     aplastados.length ? aplastados.join(' · ') : 'todos con sitio');
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
+/* ---------- 14. Todos los controles siguen existiendo ----------
+   Pidió no perder funcionalidades. Esta es la lista completa de lo
+   que se puede tocar; si al rediseñar se cae un botón, falla aquí
+   y no en su teléfono. */
+console.log('\n14. NO SE PERDIÓ NINGÚN CONTROL\n');
+await seccion('14. NO SE PERDIÓ NINGÚN CONTROL', async () => {
+  const p = await pagina();
+  const FIJOS = ['btnPend','btnAjustes','btnMas','meses','buscar','filtroTipo','filtroCuenta',
+                 'movsLista','catsLista','comerciosLista','verTodasCats','deck','deckTabs',
+                 'irTarjeta','tcDatos','tcCuotas','tcMovs','btnCuotas','btnCorte',
+                 'statMeses','statCtx','statSemana','statCats','statDatos','pulsoSvg','pulsoSel',
+                 'hMov','hPend','hAjustes','hCorte','hCuotas','hImportar','hNuevaCuota','hFijos',
+                 'mMonto','mComercio','mFecha','mCuentas','mTipo','mCats','mGuardar','mBorrar',
+                 'cGuardar','qGuardar','impCuentas','impArchivo','impTexto','impGuardar',
+                 'cuotasLista','fijosLista','btnNuevaCuota','btnNuevoFijo','velo','aviso'];
+  const faltan = await mirar(p, l => l.filter(x => !document.getElementById(x)), FIJOS);
+  ok(Array.isArray(faltan) && faltan.length === 0,
+     `los ${FIJOS.length} controles de siempre siguen ahí`,
+     Array.isArray(faltan) && faltan.length ? 'falta: ' + faltan.join(', ') : 'todos');
+
+  /* Los de Ajustes se pintan al abrir la hoja. */
+  await clic(p, '#btnAjustes', 650);
+  const AJ = ['ajDias','ajFijos','ajImportarEdc','ajExportar'];
+  const faltanAj = await mirar(p, l => l.filter(x => !document.getElementById(x)), AJ);
+  ok(Array.isArray(faltanAj) && faltanAj.length === 0, 'y los de Ajustes al abrirlos',
+     Array.isArray(faltanAj) && faltanAj.length ? 'falta: ' + faltanAj.join(', ') : 'todos');
+  await atrasGesto(p);
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
 console.log(`\n${'='.repeat(52)}\n${hechas} comprobaciones · ${fallos} fallo(s)\n`);
 await nav.close();
 process.exit(fallos ? 1 : 0);
