@@ -948,8 +948,37 @@ function filasAtexto(filas){
 /* Mete lo leído. Lo que ya estaba no se repite: la huella lleva
    fecha, monto y comercio, así que volver a pegar el mismo estado
    —o uno que se traslape con el anterior— no duplica nada. */
-function importarEstado(texto, cuentaId){
+/* Qué hay ya metido en el periodo que cubre un estado, y de dónde
+   vino. Sirve para avisar antes de cargar: si en esas fechas ya hay
+   movimientos que llegaron por otro camino —el aviso del banco, la
+   importación de Caudal, escritos a mano— son los MISMOS hechos con
+   otra huella, y cargar encima los deja por duplicado. */
+function queHayEn(cuentaId, desde, hasta){
+  const dentro = D.movs.filter(m => m.cuentaId === cuentaId && m.fecha >= desde && m.fecha <= hasta);
+  const porOrigen = {};
+  dentro.forEach(m => { const o = m.origen || 'manual'; porOrigen[o] = (porOrigen[o] || 0) + 1; });
+  return {total: dentro.length, porOrigen,
+          ajenos: dentro.filter(m => m.origen !== 'estado').length};
+}
+
+/* Un estado de cuenta es la verdad de su periodo: lo que el banco
+   dice que pasó entre dos fechas, completo. Por eso 'reemplazar'
+   borra lo que hubiera en ese rango PARA ESA CUENTA y deja solo lo
+   del estado. No toca otras cuentas ni otras fechas. */
+function importarEstado(texto, cuentaId, reemplazar){
   const r = leerEstado(texto, cuentaId);
+  if(!r.filas.length) return {...r, traidos:0, repetidos:0, borrados:0, leidas:0};
+
+  const fechas = r.filas.map(f => f.fecha).sort();
+  const desde = fechas[0], hasta = fechas[fechas.length - 1];
+  let borrados = 0;
+  if(reemplazar){
+    const antes = D.movs.length;
+    D.movs = D.movs.filter(m =>
+      !(m.cuentaId === cuentaId && m.fecha >= desde && m.fecha <= hasta));
+    borrados = antes - D.movs.length;
+  }
+
   const yaHay = new Set(D.movs.map(x => x.huella).filter(Boolean));
   let traidos = 0, repetidos = 0;
   r.filas.forEach(f => {
@@ -963,7 +992,7 @@ function importarEstado(texto, cuentaId){
   });
   D.movs.sort((a,b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
   guardarYa();
-  return {...r, traidos, repetidos, leidas: r.filas.length};
+  return {...r, traidos, repetidos, borrados, desde, hasta, leidas: r.filas.length};
 }
 
 /* ==========================================================
@@ -1090,7 +1119,7 @@ if(typeof window !== 'undefined'){
   esDiaOficina, marcarOficina,
   convertirACuotas, deshacerCuotas, avanzarCuotasPorPago, periodoCorte,
     resumenMes, comparar, estadoTarjeta, fijosPendientes, TIPOS, GASTADO, SALEN,
-    importarDeCaudal, leerCaudal, comprobar, leerEstado, importarEstado, filasAtexto,
+    importarDeCaudal, leerCaudal, comprobar, leerEstado, importarEstado, filasAtexto, queHayEn,
     fmt, fmt0, hoy, mesHoy, mesDe, mesMenos, diasDelMes, diaSemana,
     nombreMes, nombreMesCorto, fechaLarga, CATS, REGLAS, LLAVE, LLAVE_CAUDAL,
   };

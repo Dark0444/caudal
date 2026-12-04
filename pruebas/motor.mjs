@@ -321,5 +321,62 @@ seccion('12. LOS ESTADOS DE CUENTA REALES', () => {
        P.comprobar().slice(0,2).join(' | ') || 'limpio');
 });
 
+
+/* --- 13. Cargar un estado encima de datos que ya estaban --- */
+console.log('\n13. CARGAR ENCIMA DE LO QUE YA HABÍA\n');
+seccion('13. CARGAR ENCIMA', () => {
+  /* El caso de Josué: ya tenía su historial de Caudal dentro y
+     encima carga el estado de cuenta del banco. Son los mismos
+     hechos con otra huella. */
+  const real = JSON.parse(fs.readFileSync(path.join(RAIZ,'pruebas/estados-reales.json'),'utf8'));
+  const aTabla = f => f.map(x => {
+    const [a,m,d] = x.fecha.split('-');
+    return `${+d}/${+m}/${a}\t\t${x.desc}\t${x.deb.toFixed(2)}\t${x.cre.toFixed(2)}`;
+  }).join('\n');
+
+  P.cargar();
+  P.D.cuentas = [{id:'pro',nombre:'Cuenta Promerica',tipo:'banco',color:'#6FD6A8',ult:''},
+                 {id:'tc', nombre:'Visa 8240',tipo:'tarjeta',color:'#F5C451',ult:'8240'}];
+  P.D.movs = []; P.D.tarjeta.cuotas = [];
+  /* lo que ya tenía: unos cuantos del historial viejo, en el mismo periodo */
+  const viejos = [
+    {fecha:'2026-11-08', monto:1498, comercio:'CURACAO PLAZA JOCOTENANGO', origen:'caudal'},
+    {fecha:'2026-11-27', monto:3999, comercio:'PUNTO NARANJA NL',          origen:'caudal'},
+    {fecha:'2026-11-13', monto:20,   comercio:'GARITA DE PARQUEOS',        origen:'aviso'},
+  ];
+  viejos.forEach(v => P.agregarMov({...v, cuentaId:'pro', tipo:'gasto', huella:'viejo:'+v.fecha+v.monto}));
+  ok(P.D.movs.length === 3, 'arranca con 3 movimientos de antes', P.D.movs.length);
+
+  const fechas = real.cuenta.map(x => x.fecha).sort();
+  const hay = P.queHayEn('pro', fechas[0], fechas[fechas.length-1]);
+  ok(hay.ajenos === 3, 'la app ve que en ese periodo ya hay 3 de otro origen', hay.ajenos);
+  ok(hay.porOrigen.caudal === 2 && hay.porOrigen.aviso === 1,
+     'y sabe de dónde vino cada uno', JSON.stringify(hay.porOrigen));
+
+  /* Sumando: quedan duplicados, que es justo lo que hay que evitar */
+  const sumar = P.importarEstado(aTabla(real.cuenta), 'pro', false);
+  const curacaoDoble = P.D.movs.filter(m => /CURACAO/i.test(m.comercio) && m.fecha === '2026-11-08');
+  ok(curacaoDoble.length === 2, 'sumando sin más, el mismo gasto queda dos veces', curacaoDoble.length);
+
+  /* Reemplazando: el estado manda en su periodo */
+  P.D.movs = []; P.D.tarjeta.cuotas = [];
+  viejos.forEach(v => P.agregarMov({...v, cuentaId:'pro', tipo:'gasto', huella:'viejo:'+v.fecha+v.monto}));
+  const rep = P.importarEstado(aTabla(real.cuenta), 'pro', true);
+  ok(rep.borrados === 3, 'reemplazando, quita los 3 de antes', rep.borrados);
+  ok(rep.traidos === real.cuenta.length, 'y mete los del estado', rep.traidos);
+  ok(P.D.movs.length === real.cuenta.length, 'sin dejar ni uno duplicado', P.D.movs.length);
+  const uno = P.D.movs.filter(m => /CURACAO/i.test(m.comercio) && m.fecha === '2026-11-08');
+  ok(uno.length === 1, 'el gasto de La Curacao queda una sola vez', uno.length);
+
+  /* No puede tocar otras cuentas ni fechas de fuera del estado */
+  P.agregarMov({fecha:'2026-05-01', monto:99, comercio:'ANTES DEL ESTADO', cuentaId:'pro', huella:'x1'});
+  P.agregarMov({fecha:'2026-11-10', monto:77, comercio:'EN LA TARJETA', cuentaId:'tc', huella:'x2'});
+  const r2 = P.importarEstado(aTabla(real.cuenta), 'pro', true);
+  ok(P.D.movs.some(m => m.huella === 'x1'), 'lo anterior al periodo del estado se respeta');
+  ok(P.D.movs.some(m => m.huella === 'x2'), 'y lo de otra cuenta también');
+
+  ok(P.comprobar().length === 0, 'sin incoherencias', P.comprobar().slice(0,2).join(' | ') || 'limpio');
+});
+
 console.log(`\n${'='.repeat(50)}\n${fallos} fallo(s) en total\n`);
 process.exit(fallos ? 1 : 0);

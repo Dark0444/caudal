@@ -889,11 +889,11 @@ $('btnNuevoFijo').onclick = () => {
    nada se enseña qué va a entrar y cuánto suma, para que se pueda
    contrastar con los totales que trae el propio PDF.
    ========================================================== */
-let impCuenta = null, impFilas = null;
+let impCuenta = null, impFilas = null, impReemplazar = null;
 
 function abrirImportar(){
   impCuenta = impCuenta || (P.D.cuentas[0] || {}).id;
-  impFilas = null;
+  impFilas = null; impReemplazar = null;
   $('impTexto').value = '';
   $('impArchivo').value = '';
   pintarImpCuentas();
@@ -919,6 +919,14 @@ function pintarImpPrevia(){
   }
   const porTipo = {};
   r.filas.forEach(f => { porTipo[f.tipo] = (porTipo[f.tipo] || 0) + f.monto; });
+
+  /* Si en esas fechas ya hay movimientos que entraron por otro
+     camino, son los mismos hechos con otra huella: cargar encima
+     los dejaría duplicados. Hay que decirlo ANTES, no después. */
+  const fechas = r.filas.map(f => f.fecha).sort();
+  const hay = P.queHayEn(impCuenta, fechas[0], fechas[fechas.length - 1]);
+  const choque = hay.ajenos > 0;
+  if(choque && impReemplazar === null) impReemplazar = true;
   const nom = {gasto:'Gastos', retiro:'Efectivo', envio:'Enviado', pago:'Pagos a la tarjeta', ingreso:'Entró'};
   c.innerHTML = `
     <div class="titulo" style="margin:18px 0 8px"><h2>${r.filas.length} movimientos</h2></div>
@@ -932,7 +940,26 @@ function pintarImpPrevia(){
         <span class="cat-cuerpo"><span class="n">${nom[t] || t}<em>${
           r.filas.filter(f => f.tipo === t).length}</em></span></span>
         <span class="cat-monto cif">${P.fmt(v)}</span></div>`).join('')}</div>
+    ${choque ? `
+      <div style="margin-top:16px;padding:13px;border-radius:var(--r-m);
+                  background:${tenue('var(--senal)',14)};border:1px solid ${tenue('var(--senal)',34)};
+                  font-size:12.5px;line-height:1.55">
+        <b style="color:var(--senal)">Entre ${esc(P.fechaLarga(fechas[0]))} y ${esc(P.fechaLarga(fechas[fechas.length-1]))} ya tienes ${hay.ajenos} movimientos</b>
+        que entraron por otro lado. Son los mismos hechos, con otra huella:
+        si los dejas, te van a salir dos veces.
+        <div class="opciones" id="impModo" style="margin-top:11px">
+          <button class="opcion${impReemplazar ? ' on' : ''}" data-rm="1">Reemplazar esas fechas</button>
+          <button class="opcion${impReemplazar ? '' : ' on'}" data-rm="0">Dejarlos y sumar</button>
+        </div>
+      </div>` : ''}
     ${r.avisos.length ? `<div class="sub" style="margin-top:12px">${r.avisos.map(esc).join(' · ')}</div>` : ''}`;
+  const modo = $('impModo');
+  if(modo) modo.onclick = e => {
+    const b = e.target.closest('[data-rm]'); if(!b) return;
+    impReemplazar = b.dataset.rm === '1'; pintarImpPrevia(); vibrar(6);
+  };
+  $('impGuardar').textContent = (choque && impReemplazar)
+    ? `Reemplazar y cargar ${r.filas.length}` : `Cargar ${r.filas.length}`;
   $('impGuardar').disabled = false;
 }
 
@@ -966,9 +993,10 @@ $('impArchivo').onchange = async e => {
 
 $('impGuardar').onclick = () => {
   if(!impFilas) return;
-  const r = P.importarEstado($('impTexto').value, impCuenta);
+  const r = P.importarEstado($('impTexto').value, impCuenta, impReemplazar === true);
   cerrar(); pintarTodo();
   decir(`${r.traidos} ${r.traidos === 1 ? 'movimiento cargado' : 'movimientos cargados'}${
+    r.borrados ? ` · ${r.borrados} reemplazados` : ''}${
     r.repetidos ? ` · ${r.repetidos} ya estaban` : ''}`, 5000);
   vibrar(14);
 };
