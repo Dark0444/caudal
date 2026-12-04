@@ -117,6 +117,49 @@ const REGLAS = [
   [/ASOCIACION\s+SOLIDARISTA|SOLIDARISTA/i, 'descuento'],
 ];
 
+/* Cómo avisa Promerica una compra a cuotas, palabra por palabra:
+
+     Consumo en Cuotas
+     Consumo con CUOTAS PROMERICA en tarjeta **8240 Monto 3,000.00
+     QUETZALES en 10 CUOTAS de 300.00 Comercio PUNTO NARANJ
+     el 27/11/2026 08:35:15 Aut 018200
+
+   El aviso trae todo: el total, cuántas cuotas y de cuánto. Lo que
+   NO hay que anotar son los 3,000: el banco no se los cobra de
+   golpe, le cobra 300 al mes. Si se anotaran los 3,000, el mes se
+   vería disparado y el límite ocupado por algo que todavía no debe. */
+const RE_CUOTAS_COMPRA = /\ben\s+(\d{1,2})\s+CUOTAS?\s+de\s+([\d.,]+)/i;
+/* Y así viene el cobro mensual de un plan que ya iba andando. */
+const RE_CUOTA_N = /cuota\s*#?\s*(\d{1,2})\s*(?:\/|\s+de\s+)\s*(\d{1,2})\b/i;
+const RE_ESCUOTA = /visacuotas|intracuotas|extrafinanciamiento|cuotas\s+promerica|consumo\s+en\s+cuotas/i;
+
+function aMonto(t){
+  const n = String(t || '').replace(/,/g, '');
+  const v = parseFloat(n);
+  return isFinite(v) ? v : 0;
+}
+
+/* Devuelve qué clase de cuota es, o null si el aviso no habla de
+   cuotas. Se mira el texto crudo del aviso, que es el que trae la
+   frase completa. */
+function leerCuota(texto){
+  const t = String(texto || '');
+  const c = RE_CUOTAS_COMPRA.exec(t);
+  if(c){
+    const cuantas = num(c[1]), cuota = aMonto(c[2]);
+    if(cuantas > 1 && cuota > 0){
+      /* El total que diga el aviso manda; si no lo dice, se deduce. */
+      const m = /Monto\s+([\d.,]+)/i.exec(t);
+      const total = m ? aMonto(m[1]) : Math.round(cuota * cuantas * 100) / 100;
+      return {clase:'compra', cuantas, cuota, total, n:1};
+    }
+  }
+  const q = RE_CUOTA_N.exec(t);
+  if(q && num(q[2]) > 1) return {clase:'cobro', n:num(q[1]), de:num(q[2])};
+  if(RE_ESCUOTA.test(t)) return {clase:'suelta'};
+  return null;
+}
+
 /* "ANTHROPIC* CLAUDE SUB, ANTHROPIC.COM CA US - $20.00" no es
    un nombre: es una línea de estado de cuenta. Se le quita la
    cola de país, teléfono, monto en dólares y referencia para
@@ -130,6 +173,7 @@ function limpiarComercio(s){
   c = c.replace(/\s*\b\d{3}-\d{3}-?\d{4}\b\s*/g, ' ');
   c = c.replace(/\s*-\s*\d?DS?-?I?-?\s*$/i, '');            // "-3DS-I-"
   c = c.replace(/^\d{1,3}\s+(?=[A-ZÁÉÍÓÚÑ])/, '');          // "78 MEGAPACA" → "MEGAPACA"
+  c = c.replace(/\s+el\s*$/i, '');     // "Comercio PUNTO NARANJ el 27/11/2026"
   c = c.replace(/\s*\*\s*/g, ' ').replace(/\s+/g,' ').trim();
   return c || 'Sin nombre';
 }
@@ -181,7 +225,9 @@ function porDefecto(){
     reglas: [],           // las que él corrige a mano, y Pulso aprende
     pend: [],             // cobros capturados por confirmar
     cfg: {
-      diasOficina: [1, 5],              // lunes y viernes
+      diasOficina: [1, 5],              // lunes y viernes, por defecto
+      oficinaSi: [],                    // días sueltos que SÍ fue
+      oficinaNo: [],                    // días de oficina que NO fue
       importado: false,
       verDecimales: true,
     },
@@ -245,9 +291,40 @@ function categorizar(comercio, fecha){
   return { cat, ctx: contextoDe(fecha) };
 }
 
+/* Normalmente va a la oficina lunes y viernes, pero no siempre:
+   a veces sube un miércoles, y a veces un lunes no va. Por eso el
+   día de la semana es solo el valor por defecto y cualquier fecha
+   suelta puede decir lo contrario. Si no, un miércoles de oficina
+   —70 km— se contaría como gasto de descanso y la comparación
+   entre oficina y descanso dejaría de significar nada. */
+function esDiaOficina(fecha){
+  if(!fecha) return false;
+  if((D.cfg.oficinaNo || []).indexOf(fecha) >= 0) return false;
+  if((D.cfg.oficinaSi || []).indexOf(fecha) >= 0) return true;
+  return D.cfg.diasOficina.indexOf(diaSemana(fecha)) >= 0;
+}
 function contextoDe(fecha){
-  if(!fecha) return 'personal';
-  return D.cfg.diasOficina.indexOf(diaSemana(fecha)) >= 0 ? 'trabajo' : 'personal';
+  return esDiaOficina(fecha) ? 'trabajo' : 'personal';
+}
+/* Marcar o desmarcar un día concreto. Reetiqueta los movimientos de
+   ese día en el momento: de nada sirve marcarlo si lo ya anotado
+   sigue contando como descanso. */
+function marcarOficina(fecha, si){
+  if(!fecha) return false;
+  D.cfg.oficinaSi = D.cfg.oficinaSi || [];
+  D.cfg.oficinaNo = D.cfg.oficinaNo || [];
+  const quitar = (a, f) => { const i = a.indexOf(f); if(i >= 0) a.splice(i, 1); };
+  quitar(D.cfg.oficinaSi, fecha); quitar(D.cfg.oficinaNo, fecha);
+  const porDefecto = D.cfg.diasOficina.indexOf(diaSemana(fecha)) >= 0;
+  /* Solo se guarda la excepción, no lo que ya dice el día de la
+     semana: así cambiar los días de oficina más adelante no deja
+     marcas sueltas contradiciéndolo. */
+  if(si && !porDefecto) D.cfg.oficinaSi.push(fecha);
+  if(!si && porDefecto) D.cfg.oficinaNo.push(fecha);
+  const ctx = si ? 'trabajo' : 'personal';
+  D.movs.forEach(m => { if(m.fecha === fecha) m.ctx = ctx; });
+  guardar();
+  return true;
 }
 
 /* Cuando él corrige la categoría de un movimiento, Pulso lo
@@ -299,6 +376,43 @@ function agregarMov(m){
   };
   if(mov.monto <= 0) return null;
   if(mov.huella && D.movs.some(x => x.huella === mov.huella)) return null;  // ya estaba
+
+  /* El aviso habló de cuotas. Dos casos:
+     · compra nueva a plazos: se anota solo la primera cuota y se
+       abre el plan con el total, que es como lo cobra el banco.
+     · cobro mensual de un plan que ya iba: se engancha y se sube
+       el contador, sin que él tenga que tocarlo. */
+  const q = m.cuota;
+  if(q && (q.clase === 'compra' || q.clase === 'cobro')){
+    D.tarjeta.cuotas = D.tarjeta.cuotas || [];
+    const clave = claveComercio(mov.comercio);
+    const cuantas = q.clase === 'compra' ? q.cuantas : q.de;
+    let plan = D.tarjeta.cuotas.find(x =>
+      claveComercio(x.nombre) === clave && num(x.total) === cuantas);
+
+    if(q.clase === 'compra'){
+      mov.monto = q.cuota;                       // la cuota, no el total
+      if(!plan){
+        plan = {id:'q' + id(), nombre: mov.comercio, monto: q.cuota,
+                totalPlan: q.total, pagadas: 0, total: cuantas, desde: mov.fecha};
+        D.tarjeta.cuotas.push(plan);
+      }
+      plan.pagadas = Math.max(num(plan.pagadas), 1);
+      mov.cuotaNum = 1;
+    }else{
+      if(!plan){
+        plan = {id:'q' + id(), nombre: mov.comercio, monto: mov.monto,
+                totalPlan: Math.round(mov.monto * cuantas * 100) / 100,
+                pagadas: 0, total: cuantas, desde: mov.fecha};
+        D.tarjeta.cuotas.push(plan);
+      }
+      plan.pagadas = Math.max(num(plan.pagadas), num(q.n));
+      mov.cuotaNum = num(q.n);
+    }
+    mov.cuotaDe = plan.id;
+    mov.cat = 'cuota';
+  }
+
   D.movs.push(mov);
   guardar();
   return mov;
@@ -316,6 +430,48 @@ function editarMov(mid, cambios){
   if(cambios.cat && CATS[cambios.cat] && m.tipo === 'gasto') m.cat = cambios.cat;
   guardar();
   return m;
+}
+
+/* Una compra a cuotas no se gasta de golpe. Si compra una tele de
+   Q4,000 a 6 cuotas, al mes le cobran Q666.67, y eso es lo que
+   ocupa su límite y lo que gastó ese mes. Los Q4,000 enteros nunca
+   entran: el movimiento se vuelve la primera cuota y el resto queda
+   como plan pendiente, que es exactamente como lo cobra el banco. */
+function convertirACuotas(mid, cuantas, nombre){
+  const m = D.movs.find(x => x.id === mid);
+  if(!m || !(cuantas > 1)) return null;
+  if(m.cuotaDe) return null;                       // ya es una cuota
+  const total = m.monto;
+  const mensual = Math.round((total / cuantas) * 100) / 100;
+  const plan = {
+    id: 'q' + id(), nombre: nombre || m.comercio,
+    monto: mensual, totalPlan: total,
+    pagadas: 1, total: cuantas, desde: m.fecha,
+  };
+  D.tarjeta.cuotas = D.tarjeta.cuotas || [];
+  D.tarjeta.cuotas.push(plan);
+  m.monto = mensual;
+  m.cuotaDe = plan.id;
+  m.cuotaNum = 1;
+  m.cat = 'cuota';
+  guardar();
+  return plan;
+}
+
+/* Deshacerlo: vuelve a ser una compra normal por su monto entero. */
+function deshacerCuotas(mid){
+  const m = D.movs.find(x => x.id === mid);
+  if(!m || !m.cuotaDe) return false;
+  const i = (D.tarjeta.cuotas || []).findIndex(q => q.id === m.cuotaDe);
+  if(i >= 0){
+    const plan = D.tarjeta.cuotas[i];
+    m.monto = num(plan.totalPlan) || m.monto * num(plan.total);
+    D.tarjeta.cuotas.splice(i, 1);
+  }
+  delete m.cuotaDe; delete m.cuotaNum;
+  m.cat = categorizar(m.comercio, m.fecha).cat;
+  guardar();
+  return true;
 }
 
 function borrarMov(mid){
@@ -626,7 +782,9 @@ if(typeof window !== 'undefined'){
     get D(){ return D; },
     cargar, guardar, guardarYa, porDefecto,
     agregarMov, editarMov, borrarMov, movsDe, mesesConDatos, sinVer, marcarVistos,
-    categorizar, aprenderRegla, limpiarComercio, claveComercio, contextoDe,
+    categorizar, aprenderRegla, limpiarComercio, claveComercio, contextoDe, leerCuota,
+  esDiaOficina, marcarOficina,
+  convertirACuotas, deshacerCuotas,
     resumenMes, comparar, estadoTarjeta, fijosPendientes,
     importarDeCaudal, leerCaudal, comprobar,
     fmt, fmt0, hoy, mesHoy, mesDe, mesMenos, diasDelMes, diaSemana,

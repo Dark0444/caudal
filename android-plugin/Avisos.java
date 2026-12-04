@@ -79,9 +79,13 @@ public class Avisos {
         boolean esPago = "pago".equals(cobro.optString("tipo"));
         boolean revisar = "revisar".equals(cobro.optString("confianza"));
 
+        /* Ya no se confirma nada: el cobro entra solo. La notificación
+           informa y ofrece corregir, que es lo único que puede hacer
+           falta. Pedir que apruebe algo que ya está anotado era la
+           fricción que hizo que dejara de usar la app anterior. */
         String titulo = esPago
-                ? "Pago a tu tarjeta · " + moneda(monto)
-                : "Gasto detectado · " + moneda(monto);
+                ? "Pago anotado · " + moneda(monto)
+                : "Gasto anotado · " + moneda(monto);
 
         StringBuilder cuerpo = new StringBuilder();
         if (!comercio.isEmpty()) cuerpo.append(comercio);
@@ -89,23 +93,16 @@ public class Avisos {
             if (cuerpo.length() > 0) cuerpo.append(" · ");
             cuerpo.append("•••• ").append(tarjeta);
         }
-        if (revisar) {
-            if (cuerpo.length() > 0) cuerpo.append("\n");
-            cuerpo.append("Revisa el monto antes de confirmar.");
-        } else {
-            if (cuerpo.length() > 0) cuerpo.append("\n");
-            cuerpo.append("Confirma para registrarlo, o ábrelo para corregirlo.");
-        }
+        if (cuerpo.length() > 0) cuerpo.append("\n");
+        cuerpo.append(revisar
+                ? "No leí bien el monto. Ábrelo para corregirlo."
+                : "Queda en Pulso. Ábrelo solo si hay que corregirlo.");
 
         int codigo = Math.abs(id.hashCode());
 
-        Intent confirmar = new Intent(ctx, AccionReceiver.class)
-                .setAction(ACCION_CONFIRMAR).putExtra("id", id);
         Intent descartar = new Intent(ctx, AccionReceiver.class)
                 .setAction(ACCION_DESCARTAR).putExtra("id", id);
 
-        PendingIntent piConfirmar = PendingIntent.getBroadcast(ctx, codigo, confirmar,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent piDescartar = PendingIntent.getBroadcast(ctx, codigo + 1, descartar,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
@@ -118,14 +115,11 @@ public class Avisos {
                 .setContentText(cuerpo.toString())
                 .setStyle(new Notification.BigTextStyle().bigText(cuerpo.toString()))
                 .setAutoCancel(true)
-                .setContentIntent(abrirApp(ctx, codigo + 2, "pendientes"));
+                .setContentIntent(abrirApp(ctx, codigo + 2, "nuevos"));
 
-        if (!revisar) {
-            b.addAction(new Notification.Action.Builder(null, "Confirmar", piConfirmar).build());
-        }
-        b.addAction(new Notification.Action.Builder(null, "Editar",
-                abrirApp(ctx, codigo + 3, "pendientes")).build());
-        b.addAction(new Notification.Action.Builder(null, "Descartar", piDescartar).build());
+        b.addAction(new Notification.Action.Builder(null, "Corregir",
+                abrirApp(ctx, codigo + 3, "nuevos")).build());
+        b.addAction(new Notification.Action.Builder(null, "Borrar", piDescartar).build());
 
         nm.notify(codigo, b.build());
     }

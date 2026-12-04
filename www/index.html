@@ -125,6 +125,7 @@
   </div></div>
   <div class="campo" id="mCatCampo"><label>Categoría <span id="mCatAuto" style="color:var(--texto-3);font-weight:500"></span></label>
     <div class="opciones" id="mCats"></div></div>
+  <div class="campo" id="mCuotasCampo" style="display:none"></div>
   <button class="boton" id="mGuardar">Guardar</button>
   <div class="botonera" id="mBorrarFila" style="display:none">
     <button class="boton peligro" id="mBorrar">Borrar movimiento</button>
@@ -175,6 +176,17 @@
   <div class="sub">Las VisaCuotas que tienes andando. Cada mes que pagas una, súbele el contador.</div>
   <div id="cuotasLista"></div>
   <button class="boton fantasma" id="btnNuevaCuota">Agregar una cuota</button>
+</div>
+
+<div class="hoja" id="hNuevaCuota">
+  <div class="asa"></div>
+  <h3>Agregar una cuota</h3>
+  <div class="sub">Para un plan que ya venías pagando. Si la compra acaba de entrar, es más fácil abrirla en Movimientos y marcarla como "a cuotas".</div>
+  <div class="campo"><label>¿De qué es?</label><input id="qNombre" type="text" placeholder="La Curacao, Intelaf…"></div>
+  <div class="campo"><label>Total de la compra</label><input id="qTotal" class="cif" type="text" inputmode="decimal" placeholder="4000.00"></div>
+  <div class="campo"><label>¿En cuántas cuotas?</label><input id="qCuantas" type="text" inputmode="numeric" placeholder="6"></div>
+  <div class="campo"><label>¿Cuántas llevas pagadas?</label><input id="qPagadas" type="text" inputmode="numeric" placeholder="0"></div>
+  <button class="boton" id="qGuardar">Guardar</button>
 </div>
 
 <div class="hoja" id="hFijos">

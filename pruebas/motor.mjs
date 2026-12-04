@@ -142,5 +142,80 @@ console.log('\n8. COMPROBACIÓN INTERNA\n');
 const malos = P.comprobar();
 ok(malos.length===0, 'sin incoherencias', malos.length?malos.slice(0,3).join(' | '):'limpio');
 
-console.log(`\n${'='.repeat(50)}\n${fallos} fallo(s)\n`);
-process.exit(fallos?1:0);
+
+/* --- 9. Compras a cuotas, con el aviso real de Promerica --- */
+console.log('\n9. COMPRAS A CUOTAS (aviso real de Promerica)\n');
+{
+  P.cargar();
+  const cuotasAntes = P.D.tarjeta.cuotas.length;
+  const texto = 'Consumo en Cuotas Consumo con CUOTAS PROMERICA en tarjeta **8240 '
+    + 'Monto 3,000.00 QUETZALES en 10 CUOTAS de 300.00 Comercio PUNTO NARANJ '
+    + 'el 27/11/2026 08:35:15 Aut 018200';
+  const m = P.agregarMov({
+    monto: 3000, comercio: 'PUNTO NARANJ el', fecha: '2026-11-27',
+    cuentaId: 'tc', tipo: 'gasto', origen: 'aviso', huella: 'aut:018200',
+    cuota: P.leerCuota(texto),
+  });
+  ok(!!m, 'el cobro entra');
+  ok(Math.abs(m.monto - 300) < 0.005, 'anota la CUOTA, no los Q3,000 de la compra', P.fmt(m.monto));
+  ok(m.cat === 'cuota', 'y la clasifica como cuota', m.cat);
+  ok(m.comercio === 'PUNTO NARANJ', 'el comercio queda limpio, sin el "el" de la fecha', m.comercio);
+  const plan = P.D.tarjeta.cuotas.find(q => q.id === m.cuotaDe);
+  ok(!!plan, 'abre el plan solo');
+  ok(plan && plan.total === 10 && Math.abs(plan.totalPlan - 3000) < 0.01 && plan.pagadas === 1,
+     'con 10 cuotas, total Q3,000 y una pagada',
+     plan ? `${plan.pagadas}/${plan.total} de ${P.fmt(plan.totalPlan)}` : '');
+  const t = P.estadoTarjeta();
+  const esta = t.cuotas.find(q => q.id === m.cuotaDe);
+  ok(esta && Math.abs(esta.restante - 2700) < 0.01, 'faltan Q2,700 del plan', esta && P.fmt(esta.restante));
+
+  /* El mes debe subir 300, no 3,000 */
+  const nov = P.resumenMes('2026-11');
+  const soloCuota = P.movsDe('2026-11').filter(x => x.cuotaDe).reduce((a,x) => a + x.monto, 0);
+  ok(Math.abs(soloCuota - 300) < 0.01, 'el mes solo carga la cuota', P.fmt(soloCuota));
+
+  /* El cobro del mes siguiente del mismo plan sube el contador */
+  const m2 = P.agregarMov({
+    monto: 300, comercio: 'PUNTO NARANJ', fecha: '2026-12-27', cuentaId:'tc',
+    tipo:'gasto', origen:'aviso', huella:'aut:018999',
+    cuota: P.leerCuota('EXTRAFINANCIAMIENTO # 4 Cuota # 2/10 PUNTO NARANJ'),
+  });
+  const plan2 = P.D.tarjeta.cuotas.find(q => q.id === (m2 && m2.cuotaDe));
+  ok(plan2 && plan2.id === plan.id, 'el cobro del mes siguiente se engancha al MISMO plan');
+  ok(plan2 && plan2.pagadas === 2, 'y sube el contador a 2 de 10', plan2 && `${plan2.pagadas}/${plan2.total}`);
+  ok(P.D.tarjeta.cuotas.length === cuotasAntes + 1, 'sin crear planes duplicados', P.D.tarjeta.cuotas.length);
+
+  /* Convertir a mano una compra que ya entró entera */
+  const m3 = P.agregarMov({monto: 4000, comercio:'INTELAF ZONA 4', fecha:'2026-12-01', cuentaId:'tc'});
+  const plan3 = P.convertirACuotas(m3.id, 6);
+  ok(plan3 && Math.abs(m3.monto - 666.67) < 0.01, 'convertir a mano deja la cuota, no el total', P.fmt(m3.monto));
+  ok(plan3 && Math.abs(plan3.totalPlan - 4000) < 0.01, 'y el plan recuerda los Q4,000');
+  P.deshacerCuotas(m3.id);
+  ok(Math.abs(m3.monto - 4000) < 0.01, 'deshacerlo devuelve el monto entero', P.fmt(m3.monto));
+
+  const malos = P.comprobar();
+  ok(malos.length === 0, 'sin incoherencias después de todo esto', malos.slice(0,2).join(' | ') || 'limpio');
+}
+
+/* --- 10. Días de oficina sueltos --- */
+console.log('\n10. UN MIÉRCOLES QUE SÍ FUE A LA OFICINA\n');
+{
+  ok(P.esDiaOficina('2026-12-02') === false, 'un miércoles normalmente no es de oficina');
+  P.agregarMov({monto:45, comercio:'SUBWAY OBELISCO', fecha:'2026-12-02', cuentaId:'pro'});
+  const antes = P.D.movs.filter(m => m.fecha === '2026-12-02').map(m => m.ctx);
+  P.marcarOficina('2026-12-02', true);
+  const despues = P.D.movs.filter(m => m.fecha === '2026-12-02').map(m => m.ctx);
+  ok(P.esDiaOficina('2026-12-02') === true, 'al marcarlo, pasa a ser de oficina');
+  ok(despues.every(c => c === 'trabajo'), 'y lo ya anotado ese día se reetiqueta',
+     `${antes.join(',')} → ${despues.join(',')}`);
+  ok(P.esDiaOficina('2026-12-09') === false, 'sin afectar a los demás miércoles');
+
+  /* Un lunes que NO fue */
+  ok(P.esDiaOficina('2026-12-07') === true, 'el lunes 7 sí es de oficina por defecto');
+  P.marcarOficina('2026-12-07', false);
+  ok(P.esDiaOficina('2026-12-07') === false, 'y se puede decir que ese lunes no fue');
+  ok(P.esDiaOficina('2026-12-14') === true, 'sin tocar los otros lunes');
+}
+
+console.log(`\n${'='.repeat(50)}\n${fallos} fallo(s) en total\n`);
+process.exit(fallos ? 1 : 0);

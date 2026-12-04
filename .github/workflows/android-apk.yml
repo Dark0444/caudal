@@ -39,6 +39,9 @@ jobs:
       - name: Probar el motor de Pulso
         run: node pruebas/motor.mjs
 
+      - name: Probar el lector de notificaciones
+        run: sh pruebas/lector/correr.sh
+
       - name: Copiar librerías y fuentes locales
         run: node scripts/vendor.js
 

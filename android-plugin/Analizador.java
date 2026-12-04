@@ -43,8 +43,10 @@ public class Analizador {
             Pattern.CASE_INSENSITIVE);
 
     /* El comercio va entre "Comercio " y la fecha dd/mm/aaaa */
+    /* El aviso de cuotas escribe "Comercio PUNTO NARANJ el 27/11/2026",
+       con un "el" entre el nombre y la fecha que se colaba al comercio. */
     private static final Pattern COMERCIO_PROMERICA = Pattern.compile(
-            "Comercio\\s+(.+?)\\s+\\d{2}/\\d{2}/\\d{4}", Pattern.CASE_INSENSITIVE);
+            "Comercio\\s+(.+?)\\s+(?:el\\s+)?\\d{2}/\\d{2}/\\d{4}", Pattern.CASE_INSENSITIVE);
 
     private static final Pattern COMERCIO_GENERICO = Pattern.compile(
             "\\ben\\s+([A-Za-zÁÉÍÓÚÑáéíóúñ0-9&'.,\\- ]{3,45})", Pattern.CASE_INSENSITIVE);

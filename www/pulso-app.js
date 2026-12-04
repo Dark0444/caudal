@@ -184,7 +184,7 @@ function pintarPulso(r){
   let oficina = '';
   for(let i = 0; i < n; i++){
     const f = `${mesSel}-${String(i + 1).padStart(2, '0')}`;
-    if(P.D.cfg.diasOficina.indexOf(P.diaSemana(f)) >= 0)
+    if(P.esDiaOficina(f))
       oficina += `<rect class="oficina" x="${x(i).toFixed(1)}" y="${base + 3}" width="${(paso - 1).toFixed(1)}" height="5" rx="1"/>`;
   }
 
@@ -233,9 +233,22 @@ function pintarPulsoSel(r){
   }else{
     partes.push('no gastaste nada');
   }
-  if(P.D.cfg.diasOficina.indexOf(P.diaSemana(f)) >= 0) partes.push('día de oficina');
-  el.innerHTML = partes.join(' · ');
+  const oficina = P.esDiaOficina(f);
+  if(oficina) partes.push('día de oficina');
+  /* El botón solo aparece con un día tocado: así marcar un miércoles
+     que sí subió al trabajo es un toque y medio, no entrar a ajustes. */
+  el.innerHTML = partes.join(' · ') + (diaSel
+    ? `<button class="marcar-of${oficina ? ' on' : ''}" data-of="${f}">${
+        oficina ? 'no fui a la oficina' : 'fui a la oficina'}</button>` : '');
 }
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-of]');
+  if(!b) return;
+  const f = b.dataset.of;
+  P.marcarOficina(f, !P.esDiaOficina(f));
+  P.guardarYa(); pintarTodo(); vibrar(10);
+  decir(P.esDiaOficina(f) ? 'Marcado como día de oficina' : 'Ya no cuenta como oficina');
+});
 
 $('pulsoSvg').addEventListener('click', e => {
   const t = e.target.closest('[data-dia]');
@@ -390,7 +403,7 @@ function pintarMovs(){
 
   $('movsLista').innerHTML = dias.map(g => {
     const suma = g.movs.filter(m => m.tipo === 'gasto').reduce((a, m) => a + m.monto, 0);
-    const oficina = P.D.cfg.diasOficina.indexOf(P.diaSemana(g.f)) >= 0;
+    const oficina = P.esDiaOficina(g.f);
     return `<div class="dia-sep${oficina ? ' trabajo' : ''}">
         <span class="d">${P.fechaLarga(g.f)}</span>
         <span class="t cif">${suma > 0 ? P.fmt(suma) : ''}</span>
@@ -443,6 +456,11 @@ function pintarTarjeta(){
     ['Saldo al corte', P.fmt(t.saldoCorte), t.fechaCorte ? P.fechaLarga(t.fechaCorte) : 'sin corte'],
     ['A pagar', P.fmt(t.aPagar), t.alCorriente ? 'estás al día' : (t.fechaPago ? 'antes del ' + P.fechaLarga(t.fechaPago) : '')],
   ];
+  const mes = P.movsDe(P.mesHoy()).filter(m => m.cuentaId === P.D.tarjeta.cuentaId && m.tipo === 'gasto');
+  const gastoMes = mes.reduce((a, m) => a + m.monto, 0);
+  d.push(['Gastado este mes', P.fmt(gastoMes), `${mes.length} ${mes.length === 1 ? 'compra' : 'compras'} con la tarjeta`]);
+  if(t.comprometido > 0)
+    d.push(['Falta en cuotas', P.fmt(t.comprometido), 'se irá cobrando mes a mes']);
   if(t.consumosPost > 0 || t.abonosPost > 0)
     d.push(['Capturado después', P.fmt(t.consumosPost),
             t.abonosPost > 0 ? 'y abonaste ' + P.fmt(t.abonosPost) : 'aún no está en el banco']);
@@ -573,6 +591,44 @@ function abrirMov(mid){
   $('mComercio').value = m ? m.comercio : '';
   $('mFecha').value = borrador.fecha;
   $('mBorrarFila').style.display = m ? '' : 'none';
+
+  /* Solo tiene sentido en la tarjeta: una compra a plazos no se
+     gasta de golpe, y aquí es donde él puede decirlo. */
+  const caja = $('mCuotasCampo');
+  const esTC = m && P.D.cuentas.some(c => c.id === m.cuentaId && c.tipo === 'tarjeta');
+  caja.style.display = esTC ? '' : 'none';
+  if(esTC){
+    if(m.cuotaDe){
+      const plan = (P.D.tarjeta.cuotas || []).find(q => q.id === m.cuotaDe) || {};
+      caja.innerHTML = `<label>A cuotas</label>
+        <div style="font-size:12.5px;color:var(--texto-2);line-height:1.5">
+          Cuota ${m.cuotaNum || 1} de ${plan.total || '?'} de ${esc(plan.nombre || '')}.
+          El total fue ${P.fmt(plan.totalPlan || 0)} y al mes te cobran ${P.fmt(plan.monto || 0)}.
+        </div>
+        <button class="boton fantasma" id="mNoCuotas" style="margin-top:10px">No es a cuotas</button>`;
+      $('mNoCuotas').onclick = () => {
+        P.deshacerCuotas(m.id); P.guardarYa(); cerrar(); pintarTodo();
+        decir('Vuelve a contar como compra de una vez'); vibrar(10);
+      };
+    }else{
+      caja.innerHTML = `<label>¿Fue a cuotas?</label>
+        <div style="font-size:12px;color:var(--texto-3);margin-bottom:9px;line-height:1.45">
+          Si lo pusiste a VisaCuotas, el banco no te cobra los ${P.fmt(m.monto)} de golpe
+          sino una cuota al mes. Pulso contará solo la cuota.
+        </div>
+        <div class="opciones" id="mCuantasCuotas">${
+          [3,6,10,12,18,24].map(n => `<button class="opcion" data-qn="${n}">${n} cuotas</button>`).join('')}</div>`;
+      $('mCuantasCuotas').onclick = e => {
+        const b = e.target.closest('[data-qn]'); if(!b) return;
+        const n = Number(b.dataset.qn);
+        const plan = P.convertirACuotas(m.id, n);
+        if(!plan){ decir('No pude convertirlo'); return; }
+        P.guardarYa(); cerrar(); pintarTodo();
+        decir(`${n} cuotas de ${P.fmt(plan.monto)}. Este mes cuenta solo la primera.`, 4500);
+        vibrar(12);
+      };
+    }
+  }
 
   pintarOpcionesMov();
   abrir('hMov');
@@ -743,13 +799,29 @@ $('cuotasLista').onclick = e => {
   P.guardarYa(); abrirCuotas(); pintarTarjeta(); vibrar(8);
 };
 $('btnNuevaCuota').onclick = () => {
-  const nombre = prompt('¿De qué es la cuota? (por ejemplo: La Curacao)');
-  if(!nombre) return;
-  const monto = parseFloat(prompt('¿Cuánto pagas cada mes?') || '0');
-  const total = parseInt(prompt('¿Cuántas cuotas en total?') || '0', 10);
-  if(!(monto > 0) || !(total > 0)){ decir('Faltaron datos'); return; }
-  P.D.tarjeta.cuotas.push({nombre: nombre.trim(), monto, pagadas: 0, total, desde: P.hoy()});
-  P.guardarYa(); abrirCuotas(); pintarTarjeta();
+  $('qNombre').value = ''; $('qTotal').value = ''; $('qCuantas').value = '';
+  $('qPagadas').value = '0';
+  abrir('hNuevaCuota');
+  setTimeout(() => $('qNombre').focus(), 320);
+};
+$('qGuardar').onclick = () => {
+  const n = v => parseFloat(String(v).replace(/[^\d.,-]/g,'').replace(',','.')) || 0;
+  const nombre = $('qNombre').value.trim();
+  const total = n($('qTotal').value);
+  const cuantas = Math.round(n($('qCuantas').value));
+  const pagadas = Math.max(0, Math.min(cuantas, Math.round(n($('qPagadas').value))));
+  if(!nombre){ decir('Falta de qué es'); return; }
+  if(!(total > 0)){ decir('Falta el total de la compra'); return; }
+  if(!(cuantas > 1)){ decir('Tienen que ser dos cuotas o más'); return; }
+  P.D.tarjeta.cuotas = P.D.tarjeta.cuotas || [];
+  P.D.tarjeta.cuotas.push({
+    id: 'q' + Date.now().toString(36), nombre, totalPlan: total,
+    monto: Math.round((total / cuantas) * 100) / 100,
+    pagadas, total: cuantas, desde: P.hoy(),
+  });
+  P.guardarYa(); cerrar();
+  setTimeout(() => { abrirCuotas(); pintarTarjeta(); }, 300);
+  decir('Cuota agregada'); vibrar(10);
 };
 
 /* ==========================================================
@@ -896,10 +968,18 @@ async function recogerPendientes(silencioso){
   const resueltos = [];
   let nuevos = 0;
   lista.forEach(x => {
+    /* Si lo borró desde la notificación, no entra. El teléfono lo
+       deja en la cola marcado, así que hay que mirarlo: sin esto,
+       borrarlo en la notificación no servía de nada. */
+    if(x.estado === 'descartado'){ if(x.id) resueltos.push(x.id); return; }
     const m = P.agregarMov({
       monto: x.monto, comercio: x.comercio, fecha: x.fecha || P.hoy(), hora: x.hora || '',
       cuentaId: cuentaDeAviso(x), tipo: x.tipo === 'pago' ? 'pago' : 'gasto',
       origen: 'aviso', huella: x.huella || '',
+      /* El texto crudo del aviso es el que trae la frase de las
+         cuotas; el monto que ya trae el lector es el TOTAL, y en una
+         compra a plazos ese total no es lo que se gastó este mes. */
+      cuota: P.leerCuota(x.textoCrudo || ((x.titulo || '') + ' ' + (x.comercio || ''))),
       /* Los que el lector no leyó con seguridad quedan marcados para
          que se distingan al hojear, pero entran igual. */
       dudoso: x.confianza === 'revisar',

@@ -92,6 +92,20 @@ async function pagina(opts){
   await p.addInitScript(d => localStorage.setItem('nebula.finanzas.v1', d), caudal);
   await p.goto(APP);
   await p.waitForTimeout(1500);
+  /* Las pruebas miran el mes más reciente CON datos, no el mes en
+     curso: si no, en cuanto pasa el primero de mes todo falla por
+     una pantalla vacía que en realidad está bien. */
+  if(!(opts && opts.mesEnCurso)){
+    const m = await p.evaluate(() => {
+      const ms = window.Pulso ? window.Pulso.mesesConDatos() : [];
+      return ms.length ? ms[0] : null;
+    }).catch(() => null);
+    if(m){
+      await p.click(`.meses [data-m="${m}"]`, {timeout:3000}).catch(() => {});
+      await p.waitForTimeout(400);
+    }
+    p.mesProbado = m;
+  }
   p.cerrarCtx = () => ctx.close();
   return p;
 }
@@ -334,15 +348,15 @@ await seccion('6b. EL GESTO DE REGRESAR', async () => {
 console.log('\n7. LO QUE SE VE ES LO QUE HAY\n');
 await seccion('7. LO QUE SE VE ES LO QUE HAY', async () => {
     const p = await pagina();
-    const e = await mirar(p, () => {
+    const e = await mirar(p, mes => {
       const P = window.Pulso;
       const leer = t => parseFloat(String(t).replace(/[^0-9.,]/g,'').replace(/,/g,'')) || 0;
-      const r = P.resumenMes(P.mesHoy());
+      const r = P.resumenMes(mes);
       const enPantalla = leer(document.getElementById('mesTotal').textContent);
       const cats = [...document.querySelectorAll('#catsLista .cat-monto')].map(x => leer(x.childNodes[0].textContent));
       return {motor: r.total, pantalla: enPantalla, sumaCatsVisibles: cats.reduce((a,b)=>a+b,0),
               totalCats: Object.values(r.porCat).reduce((a,b)=>a+b,0)};
-    });
+    }, p.mesProbado);
     ok(Math.abs(e.motor - e.pantalla) < 0.02, 'el total grande es el que calcula el motor',
        `${e.pantalla.toFixed(2)} vs ${e.motor.toFixed(2)}`);
     ok(Math.abs(e.totalCats - e.motor) < 0.02, 'las categorías suman el total');
@@ -353,19 +367,19 @@ await seccion('7. LO QUE SE VE ES LO QUE HAY', async () => {
 console.log('\n8. LA LÍNEA DE PULSO\n');
 await seccion('8. LA LÍNEA DE PULSO', async () => {
     const p = await pagina();
-    const e = await mirar(p, () => {
-      const P = window.Pulso, r = P.resumenMes(P.mesHoy());
+    const e = await mirar(p, mes => {
+      const P = window.Pulso, r = P.resumenMes(mes);
       return {dias: document.querySelectorAll('#pulsoSvg [data-dia]').length,
               esperados: r.dias, trazo: !!document.querySelector('#pulsoSvg .trazo')};
-    });
+    }, p.mesProbado);
     ok(e.dias === e.esperados, 'hay una zona tocable por cada día del mes', `${e.dias} de ${e.esperados}`);
     ok(e.trazo, 'el trazo se dibuja');
     /* Tocar el día del pico tiene que decir el monto exacto */
-    const pico = await mirar(p, () => {
-      const r = window.Pulso.resumenMes(window.Pulso.mesHoy());
+    const pico = await mirar(p, mes => {
+      const r = window.Pulso.resumenMes(mes);
       const i = r.porDia.indexOf(Math.max(...r.porDia));
       return {dia: i + 1, monto: r.porDia[i]};
-    });
+    }, p.mesProbado);
     await clic(p, `#pulsoSvg [data-dia="${pico.dia}"]`, 450);
     const txt = await mirar(p, () => document.getElementById('pulsoSel').innerText);
     const leido = parseFloat(txt.replace(/[^0-9.,]/g,'').replace(/,/g,'').slice(-12)) || 0;
