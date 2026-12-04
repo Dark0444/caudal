@@ -266,6 +266,7 @@ function guardarYa(){
 }
 
 const cuenta = cid => D.cuentas.find(c => c.id === cid) || null;
+const esTarjetaId = cid => { const c = cuenta(cid); return !!c && c.tipo === 'tarjeta'; };
 const esTarjeta = cid => { const c = cuenta(cid); return !!c && c.tipo === 'tarjeta'; };
 
 /* ==========================================================
@@ -394,10 +395,10 @@ function agregarMov(m){
       mov.monto = q.cuota;                       // la cuota, no el total
       if(!plan){
         plan = {id:'q' + id(), nombre: mov.comercio, monto: q.cuota,
-                totalPlan: q.total, pagadas: 0, total: cuantas, desde: mov.fecha};
+                totalPlan: q.total, pagadas: 0, total: cuantas, desde: mov.fecha,
+                ultimoAvance: periodoCorte(mov.fecha)};
         D.tarjeta.cuotas.push(plan);
       }
-      plan.pagadas = Math.max(num(plan.pagadas), 1);
       mov.cuotaNum = 1;
     }else{
       if(!plan){
@@ -406,7 +407,10 @@ function agregarMov(m){
                 pagadas: 0, total: cuantas, desde: mov.fecha};
         D.tarjeta.cuotas.push(plan);
       }
-      plan.pagadas = Math.max(num(plan.pagadas), num(q.n));
+      /* El aviso dice qué cuota están COBRANDO ahora; las pagadas
+         son las anteriores. La que se cobra se cubrirá al pagar ese
+         estado de cuenta. */
+      plan.pagadas = Math.max(num(plan.pagadas), num(q.n) - 1);
       mov.cuotaNum = num(q.n);
     }
     mov.cuotaDe = plan.id;
@@ -414,6 +418,9 @@ function agregarMov(m){
   }
 
   D.movs.push(mov);
+  /* Un pago a la tarjeta cubre la cuota del mes de cada plan: el
+     contador se llena solo, que es lo que él pidió. */
+  if(mov.tipo === 'pago' && esTarjetaId(mov.cuentaId)) avanzarCuotasPorPago(mov.fecha);
   guardar();
   return mov;
 }
@@ -446,7 +453,11 @@ function convertirACuotas(mid, cuantas, nombre){
   const plan = {
     id: 'q' + id(), nombre: nombre || m.comercio,
     monto: mensual, totalPlan: total,
-    pagadas: 1, total: cuantas, desde: m.fecha,
+    /* "pagadas" son las que ya cubrió, no las que el banco ya
+       cobró. Una compra recién hecha no tiene ninguna pagada: la
+       primera se cubre cuando pague el estado donde aparezca. */
+    pagadas: 0, total: cuantas, desde: m.fecha,
+    ultimoAvance: periodoCorte(m.fecha),
   };
   D.tarjeta.cuotas = D.tarjeta.cuotas || [];
   D.tarjeta.cuotas.push(plan);
@@ -472,6 +483,37 @@ function deshacerCuotas(mid){
   m.cat = categorizar(m.comercio, m.fecha).cat;
   guardar();
   return true;
+}
+
+/* A qué corte pertenece una fecha. Sirve para no adelantar dos
+   cuotas si en un mismo mes hace dos abonos a la tarjeta. */
+function periodoCorte(fecha){
+  const dc = num((D.tarjeta || {}).diaCorte) || 1;
+  const m = mesDe(fecha), dia = num(fecha.slice(8));
+  return dia > dc ? m : mesMenos(m, 1);
+}
+
+/* El contador de cuotas se llena solo. Cada mes el banco cobra una
+   cuota dentro del estado de cuenta, así que al registrar un pago a
+   la tarjeta esa cuota quedó cubierta. Se avanza una sola vez por
+   corte: dos abonos en el mismo mes no adelantan dos cuotas, y un
+   plan que empezó después del pago no se toca. */
+function avanzarCuotasPorPago(fecha){
+  const planes = (D.tarjeta || {}).cuotas || [];
+  const periodo = periodoCorte(fecha);
+  let movidos = 0;
+  planes.forEach(q => {
+    if(num(q.pagadas) >= num(q.total)) return;      // ya terminó
+    /* Se compara contra el corte en que se contó la última: así un
+       plan recién abierto no se adelanta por el pago de su propio
+       primer corte, y dos abonos del mismo mes no cuentan doble. */
+    if(q.ultimoAvance && periodo <= q.ultimoAvance) return;
+    q.pagadas = Math.min(num(q.total), num(q.pagadas) + 1);
+    q.ultimoAvance = periodo;
+    movidos++;
+  });
+  if(movidos) guardar();
+  return movidos;
 }
 
 function borrarMov(mid){
@@ -784,7 +826,7 @@ if(typeof window !== 'undefined'){
     agregarMov, editarMov, borrarMov, movsDe, mesesConDatos, sinVer, marcarVistos,
     categorizar, aprenderRegla, limpiarComercio, claveComercio, contextoDe, leerCuota,
   esDiaOficina, marcarOficina,
-  convertirACuotas, deshacerCuotas,
+  convertirACuotas, deshacerCuotas, avanzarCuotasPorPago, periodoCorte,
     resumenMes, comparar, estadoTarjeta, fijosPendientes,
     importarDeCaudal, leerCaudal, comprobar,
     fmt, fmt0, hoy, mesHoy, mesDe, mesMenos, diasDelMes, diaSemana,

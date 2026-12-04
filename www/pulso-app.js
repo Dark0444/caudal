@@ -580,7 +580,7 @@ function abrirMov(mid){
   const m = mid ? P.D.movs.find(x => x.id === mid) : null;
   borrador = m
     ? {...m}
-    : {monto:'', comercio:'', fecha:P.hoy(), cuentaId:P.D.cuentas[0].id, tipo:'gasto', cat:null, nota:''};
+    : {monto:'', comercio:'', fecha:P.hoy(), cuentaId:P.D.cuentas[0].id, tipo:'gasto', cat:null, nota:'', cuotas:0};
 
   $('hMovTitulo').textContent = m ? 'Editar movimiento' : 'Nuevo movimiento';
   $('hMovSub').textContent = m
@@ -591,44 +591,6 @@ function abrirMov(mid){
   $('mComercio').value = m ? m.comercio : '';
   $('mFecha').value = borrador.fecha;
   $('mBorrarFila').style.display = m ? '' : 'none';
-
-  /* Solo tiene sentido en la tarjeta: una compra a plazos no se
-     gasta de golpe, y aquí es donde él puede decirlo. */
-  const caja = $('mCuotasCampo');
-  const esTC = m && P.D.cuentas.some(c => c.id === m.cuentaId && c.tipo === 'tarjeta');
-  caja.style.display = esTC ? '' : 'none';
-  if(esTC){
-    if(m.cuotaDe){
-      const plan = (P.D.tarjeta.cuotas || []).find(q => q.id === m.cuotaDe) || {};
-      caja.innerHTML = `<label>A cuotas</label>
-        <div style="font-size:12.5px;color:var(--texto-2);line-height:1.5">
-          Cuota ${m.cuotaNum || 1} de ${plan.total || '?'} de ${esc(plan.nombre || '')}.
-          El total fue ${P.fmt(plan.totalPlan || 0)} y al mes te cobran ${P.fmt(plan.monto || 0)}.
-        </div>
-        <button class="boton fantasma" id="mNoCuotas" style="margin-top:10px">No es a cuotas</button>`;
-      $('mNoCuotas').onclick = () => {
-        P.deshacerCuotas(m.id); P.guardarYa(); cerrar(); pintarTodo();
-        decir('Vuelve a contar como compra de una vez'); vibrar(10);
-      };
-    }else{
-      caja.innerHTML = `<label>¿Fue a cuotas?</label>
-        <div style="font-size:12px;color:var(--texto-3);margin-bottom:9px;line-height:1.45">
-          Si lo pusiste a VisaCuotas, el banco no te cobra los ${P.fmt(m.monto)} de golpe
-          sino una cuota al mes. Pulso contará solo la cuota.
-        </div>
-        <div class="opciones" id="mCuantasCuotas">${
-          [3,6,10,12,18,24].map(n => `<button class="opcion" data-qn="${n}">${n} cuotas</button>`).join('')}</div>`;
-      $('mCuantasCuotas').onclick = e => {
-        const b = e.target.closest('[data-qn]'); if(!b) return;
-        const n = Number(b.dataset.qn);
-        const plan = P.convertirACuotas(m.id, n);
-        if(!plan){ decir('No pude convertirlo'); return; }
-        P.guardarYa(); cerrar(); pintarTodo();
-        decir(`${n} cuotas de ${P.fmt(plan.monto)}. Este mes cuenta solo la primera.`, 4500);
-        vibrar(12);
-      };
-    }
-  }
 
   pintarOpcionesMov();
   abrir('hMov');
@@ -642,6 +604,7 @@ function pintarOpcionesMov(){
 
   const esPago = borrador.tipo === 'pago';
   $('mCatCampo').style.display = esPago ? 'none' : '';
+  pintarCuotasCampo();
   if(!esPago){
     const auto = P.categorizar($('mComercio').value || borrador.comercio || '', borrador.fecha);
     const elegida = borrador.cat || auto.cat;
@@ -650,6 +613,56 @@ function pintarOpcionesMov(){
       `<button class="opcion${elegida === k ? ' on' : ''}" data-ca="${k}">${c.g} ${c.n}</button>`).join('');
   }
 }
+/* Las cuotas solo tienen sentido en la tarjeta: una compra a plazos
+   no se gasta de golpe. Se puede decir al crearla, no solo después. */
+function pintarCuotasCampo(){
+  const caja = $('mCuotasCampo');
+  const m = editando ? P.D.movs.find(x => x.id === editando) : null;
+  const esTC = P.D.cuentas.some(c => c.id === borrador.cuentaId && c.tipo === 'tarjeta');
+  if(!esTC || borrador.tipo === 'pago'){ caja.style.display = 'none'; caja.innerHTML = ''; return; }
+  caja.style.display = '';
+
+  if(m && m.cuotaDe){
+    const plan = (P.D.tarjeta.cuotas || []).find(q => q.id === m.cuotaDe) || {};
+    caja.innerHTML = `<label>A cuotas</label>
+      <div style="font-size:12.5px;color:var(--texto-2);line-height:1.5">
+        Cuota ${m.cuotaNum || 1} de ${plan.total || '?'} de ${esc(plan.nombre || '')}.
+        El total fue ${P.fmt(plan.totalPlan || 0)} y te cobran ${P.fmt(plan.monto || 0)} al mes.
+      </div>
+      <button class="boton fantasma" id="mNoCuotas" style="margin-top:10px">No es a cuotas</button>`;
+    $('mNoCuotas').onclick = () => {
+      P.deshacerCuotas(m.id); P.guardarYa(); cerrar(); pintarTodo();
+      decir('Vuelve a contar como compra de una vez'); vibrar(10);
+    };
+    return;
+  }
+
+  const n = borrador.cuotas || 0;
+  const monto = parseFloat(String($('mMonto').value).replace(/[^\d.,-]/g,'').replace(',','.')) || 0;
+  caja.innerHTML = `<label>¿A cuotas?${n > 1 ? ` <span style="color:var(--senal);font-weight:600">${
+      n} de ${monto > 0 ? P.fmt(Math.round(monto / n * 100) / 100) : '…'}</span>` : ''}</label>
+    <div style="font-size:12px;color:var(--texto-3);margin-bottom:9px;line-height:1.45">
+      ${monto > 0
+        ? `Si va a VisaCuotas, el banco no cobra los ${P.fmt(monto)} de golpe. Pulso contará solo la cuota del mes.`
+        : 'Si va a VisaCuotas, Pulso contará solo la cuota del mes, no la compra entera.'}
+    </div>
+    <div class="opciones" id="mCuantasCuotas">
+      <button class="opcion${n ? '' : ' on'}" data-qn="0">De una vez</button>
+      ${[3,6,10,12,18,24].map(x => `<button class="opcion${n === x ? ' on' : ''}" data-qn="${x}">${x}</button>`).join('')}
+    </div>`;
+  $('mCuantasCuotas').onclick = e => {
+    const b = e.target.closest('[data-qn]'); if(!b) return;
+    borrador.cuotas = Number(b.dataset.qn);
+    if(editando && borrador.cuotas > 1){
+      const plan = P.convertirACuotas(editando, borrador.cuotas);
+      if(plan){ P.guardarYa(); cerrar(); pintarTodo();
+        decir(`${borrador.cuotas} cuotas de ${P.fmt(plan.monto)}. Este mes cuenta solo la primera.`, 4500);
+        vibrar(12); return; }
+    }
+    pintarCuotasCampo(); vibrar(6);
+  };
+}
+
 $('mCuentas').onclick = e => { const b = e.target.closest('[data-cu]'); if(!b) return;
   borrador.cuentaId = b.dataset.cu; pintarOpcionesMov(); vibrar(6); };
 $('mTipo').onclick = e => { const b = e.target.closest('[data-t]'); if(!b) return;
@@ -657,6 +670,7 @@ $('mTipo').onclick = e => { const b = e.target.closest('[data-t]'); if(!b) retur
 $('mCats').onclick = e => { const b = e.target.closest('[data-ca]'); if(!b) return;
   borrador.cat = b.dataset.ca; pintarOpcionesMov(); vibrar(6); };
 $('mComercio').oninput = () => { if(!borrador.cat) pintarOpcionesMov(); };
+$('mMonto').oninput = () => { if(borrador.cuotas > 1 || $('mCuotasCampo').style.display !== 'none') pintarCuotasCampo(); };
 $('mFecha').onchange = () => { borrador.fecha = $('mFecha').value || P.hoy(); pintarOpcionesMov(); };
 
 $('mGuardar').onclick = () => {
@@ -682,7 +696,12 @@ $('mGuardar').onclick = () => {
   }else{
     const r = P.agregarMov(datos);
     if(!r){ decir('Ese movimiento ya estaba'); return; }
-    decir('Guardado');
+    if(borrador.cuotas > 1){
+      const plan = P.convertirACuotas(r.id, borrador.cuotas);
+      decir(plan
+        ? `${borrador.cuotas} cuotas de ${P.fmt(plan.monto)}. Este mes cuenta solo la primera.`
+        : 'Guardado', plan ? 4500 : 2600);
+    }else decir('Guardado');
   }
   P.guardarYa();
   cerrar(); pintarTodo(); vibrar(10);

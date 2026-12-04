@@ -162,12 +162,12 @@ console.log('\n9. COMPRAS A CUOTAS (aviso real de Promerica)\n');
   ok(m.comercio === 'PUNTO NARANJ', 'el comercio queda limpio, sin el "el" de la fecha', m.comercio);
   const plan = P.D.tarjeta.cuotas.find(q => q.id === m.cuotaDe);
   ok(!!plan, 'abre el plan solo');
-  ok(plan && plan.total === 10 && Math.abs(plan.totalPlan - 3000) < 0.01 && plan.pagadas === 1,
-     'con 10 cuotas, total Q3,000 y una pagada',
+  ok(plan && plan.total === 10 && Math.abs(plan.totalPlan - 3000) < 0.01 && plan.pagadas === 0,
+     'con 10 cuotas, total Q3,000 y ninguna pagada todavía',
      plan ? `${plan.pagadas}/${plan.total} de ${P.fmt(plan.totalPlan)}` : '');
   const t = P.estadoTarjeta();
   const esta = t.cuotas.find(q => q.id === m.cuotaDe);
-  ok(esta && Math.abs(esta.restante - 2700) < 0.01, 'faltan Q2,700 del plan', esta && P.fmt(esta.restante));
+  ok(esta && Math.abs(esta.restante - 3000) < 0.01, 'faltan los Q3,000 enteros: aún no ha pagado ninguna', esta && P.fmt(esta.restante));
 
   /* El mes debe subir 300, no 3,000 */
   const nov = P.resumenMes('2026-11');
@@ -182,7 +182,7 @@ console.log('\n9. COMPRAS A CUOTAS (aviso real de Promerica)\n');
   });
   const plan2 = P.D.tarjeta.cuotas.find(q => q.id === (m2 && m2.cuotaDe));
   ok(plan2 && plan2.id === plan.id, 'el cobro del mes siguiente se engancha al MISMO plan');
-  ok(plan2 && plan2.pagadas === 2, 'y sube el contador a 2 de 10', plan2 && `${plan2.pagadas}/${plan2.total}`);
+  ok(plan2 && plan2.pagadas === 1, 'y deja una cubierta: le están cobrando la 2', plan2 && `${plan2.pagadas}/${plan2.total}`);
   ok(P.D.tarjeta.cuotas.length === cuotasAntes + 1, 'sin crear planes duplicados', P.D.tarjeta.cuotas.length);
 
   /* Convertir a mano una compra que ya entró entera */
@@ -215,6 +215,42 @@ console.log('\n10. UN MIÉRCOLES QUE SÍ FUE A LA OFICINA\n');
   P.marcarOficina('2026-12-07', false);
   ok(P.esDiaOficina('2026-12-07') === false, 'y se puede decir que ese lunes no fue');
   ok(P.esDiaOficina('2026-12-14') === true, 'sin tocar los otros lunes');
+}
+
+
+/* --- 11. El contador de cuotas se llena con los pagos a la tarjeta --- */
+console.log('\n11. LAS CUOTAS AVANZAN SOLAS CON CADA PAGO\n');
+{
+  P.cargar();
+  const q = P.D.tarjeta.cuotas[0];
+  ok(q.pagadas === 1, 'arranca en 1 de 6', `${q.pagadas}/${q.total}`);
+  P.agregarMov({tipo:'pago', monto:700, comercio:'PAGO, GRACIAS', fecha:'2026-12-03', cuentaId:'tc'});
+  ok(q.pagadas === 2, 'un pago a la tarjeta sube la cuota sin tocar nada', `${q.pagadas}/${q.total}`);
+  P.agregarMov({tipo:'pago', monto:150, comercio:'ABONO EXTRA', fecha:'2026-12-09', cuentaId:'tc'});
+  ok(q.pagadas === 2, 'dos abonos en el mismo corte NO adelantan dos cuotas', `${q.pagadas}/${q.total}`);
+  P.agregarMov({tipo:'pago', monto:700, comercio:'PAGO, GRACIAS', fecha:'2027-01-05', cuentaId:'tc'});
+  ok(q.pagadas === 3, 'el pago del corte siguiente sí la sube', `${q.pagadas}/${q.total}`);
+  /* Un pago a una cuenta de banco no es un pago a la tarjeta */
+  P.agregarMov({tipo:'pago', monto:500, comercio:'OTRA COSA', fecha:'2027-02-05', cuentaId:'pro'});
+  ok(q.pagadas === 3, 'un pago que no es a la tarjeta no la mueve', `${q.pagadas}/${q.total}`);
+  /* Un plan nuevo no se adelanta por un pago anterior a él */
+  const m = P.agregarMov({monto:1200, comercio:'INTELAF', fecha:'2027-02-10', cuentaId:'tc'});
+  const nuevo = P.convertirACuotas(m.id, 4);
+  ok(nuevo.pagadas === 0, 'un plan recién abierto arranca sin ninguna pagada', `${nuevo.pagadas}/${nuevo.total}`);
+  P.agregarMov({tipo:'pago', monto:400, comercio:'PAGO, GRACIAS', fecha:'2027-02-14', cuentaId:'tc'});
+  ok(nuevo.pagadas === 1, 'y la primera se cubre al pagar el estado donde aparece',
+     `${nuevo.pagadas}/${nuevo.total}`);
+  P.agregarMov({tipo:'pago', monto:400, comercio:'OTRO ABONO', fecha:'2027-02-20', cuentaId:'tc'});
+  ok(nuevo.pagadas === 1, 'y un segundo abono ese mismo mes no la vuelve a subir',
+     `${nuevo.pagadas}/${nuevo.total}`);
+  /* Y nunca pasa del total */
+  for(let i = 0; i < 12; i++)
+    P.agregarMov({tipo:'pago', monto:100, comercio:'PAGO, GRACIAS', fecha:`2027-${String(i+3).padStart(2,'0')}-05`, cuentaId:'tc'});
+  ok(q.pagadas === q.total, 'y se detiene al terminar el plan', `${q.pagadas}/${q.total}`);
+  ok(P.estadoTarjeta().cuotas.find(x => x.nombre === 'La Curacao').restante === 0,
+     'sin dejar saldo pendiente', P.fmt(P.estadoTarjeta().cuotas[0].restante));
+  const malos = P.comprobar();
+  ok(malos.length === 0, 'sin incoherencias', malos.slice(0,2).join(' | ') || 'limpio');
 }
 
 console.log(`\n${'='.repeat(50)}\n${fallos} fallo(s) en total\n`);
