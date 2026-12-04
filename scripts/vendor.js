@@ -56,3 +56,16 @@ console.log(`vendor: ${copiados.length} archivo(s) en www/vendor`);
 if (avisos.length) {
   console.log('::warning title=Recursos locales incompletos::' + avisos.join(', '));
 }
+
+/* Una fuente que no se copia no rompe nada: la app cae al tipo del
+   sistema y se ve distinta sin que nadie lo note. Eso ya pasó una vez
+   —el package.json no declaraba las fuentes que el CSS pedía y el APK
+   salió con otra letra—, así que aquí se para la compilación. */
+const esperadas = fuentes.reduce((n, f) => n + f.pesos.length, 0);
+const woff = copiados.filter(x => x.endsWith('.woff2')).length;
+if (woff < esperadas) {
+  console.log(`::error title=Faltan fuentes::Se esperaban ${esperadas} archivos .woff2 y`
+    + ` llegaron ${woff}. Revisa que cada @fontsource del CSS esté en package.json.`
+    + ` Faltan: ${avisos.join(', ')}`);
+  process.exit(1);
+}

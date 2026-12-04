@@ -23,8 +23,9 @@
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
     "@capacitor/cli": "^6.2.0",
-    "@fontsource/archivo": "^5.1.0",
+    "@fontsource/dm-sans": "^5.1.0",
     "@fontsource/manrope": "^5.1.0",
+    "@fontsource/space-grotesk": "^5.1.0",
     "xlsx": "^0.18.5"
   }
 }
