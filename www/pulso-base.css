@@ -55,7 +55,7 @@ body{
   line-height:1.45;
   -webkit-font-smoothing:antialiased;
   overscroll-behavior-y:none;
-  padding-bottom:calc(84px + var(--piso));
+  padding-bottom:calc(152px + var(--piso)); /* nav + el botón + que no tape la última fila */
 }
 button,input,select,textarea{font:inherit;color:inherit;background:none;border:0}
 button{cursor:pointer}

@@ -9,6 +9,36 @@ const RAIZ = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const APP = 'file://' + path.resolve(process.argv[2] || path.join(RAIZ, 'www/index.html'));
 const caudal = JSON.parse(fs.readFileSync(path.join(RAIZ,'pruebas/datos.json'),'utf8'))['nebula.finanzas.v1'];
 
+/* La interfaz se prueba con los 291 movimientos reales de sus estados,
+   no con una muestra: si se prueba con poco, un fallo que solo sale con
+   retiros, cuotas o meses viejos pasa desapercibido. Se arma aquí
+   corriendo el mismo motor que usa la app. */
+const pulsoReal = (() => {
+  const real = JSON.parse(fs.readFileSync(path.join(RAIZ,'pruebas/estados-reales.json'),'utf8'));
+  const caja = {};
+  const ventana = {
+    localStorage: {getItem: k => (k in caja ? caja[k] : null),
+                   setItem: (k,v) => { caja[k] = String(v); },
+                   removeItem: k => { delete caja[k]; }},
+  };
+  ventana.window = ventana;
+  new Function('window','localStorage',
+    fs.readFileSync(path.join(RAIZ,'www/pulso-motor.js'),'utf8'))(ventana, ventana.localStorage);
+  const P = ventana.Pulso;
+  const aTabla = f => f.map(x => {
+    const [a,m,d] = x.fecha.split('-');
+    return `${+d}/${+m}/${a}\t\t${x.desc}\t${x.deb.toFixed(2)}\t${x.cre.toFixed(2)}`;
+  }).join('\n');
+  P.cargar();
+  P.D.cuentas = [{id:'pro',nombre:'Cuenta Promerica',tipo:'banco',color:'#6FD6A8',ult:''},
+                 {id:'tc', nombre:'Visa 8240',tipo:'tarjeta',color:'#F5C451',ult:'8240'}];
+  P.D.movs = []; P.D.tarjeta.cuotas = [];
+  P.importarEstado(aTabla(real.cuenta), 'pro');
+  P.importarEstado(aTabla(real.tarjeta), 'tc');
+  P.guardar();
+  return caja[P.LLAVE];
+})();
+
 const nav = await chromium.launch({executablePath: '/opt/pw-browsers/chromium'});
 let fallos = 0, hechas = 0;
 const ok = (b, msg, extra) => {
@@ -90,6 +120,10 @@ async function pagina(opts){
   p.on('console', m => { if(m.type()==='error' && !/fuentes\.css|favicon|icono\.svg|ERR_FILE|manifest/i.test(m.text()))
     p.errores.push('console: ' + m.text().slice(0,150)); });
   await p.addInitScript(d => localStorage.setItem('nebula.finanzas.v1', d), caudal);
+  /* Salvo que la prueba pida arrancar desde cero (o desde Caudal), la app
+     abre con los 291 movimientos reales ya dentro. */
+  if(!(opts && opts.sinDatos))
+    await p.addInitScript(d => localStorage.setItem('pulso.v1', d), pulsoReal);
   await p.goto(APP);
   await p.waitForTimeout(1500);
   /* Las pruebas miran el mes más reciente CON datos, no el mes en
@@ -113,7 +147,7 @@ async function pagina(opts){
 /* ---------- 1. Arranque e importación ---------- */
 console.log('\n1. ARRANQUE\n');
 await seccion('1. ARRANQUE', async () => {
-    const p = await pagina();
+    const p = await pagina({sinDatos: true});   // arranque limpio: solo lo de Caudal
     const e = await mirar(p, () => ({
       motor: !!window.Pulso,
       movs: window.Pulso ? window.Pulso.D.movs.length : 0,
@@ -220,6 +254,13 @@ await seccion('4. REGISTRAR UN GASTO A MANO', async () => {
 console.log('\n5. CORREGIR UNA CATEGORÍA\n');
 await seccion('5. CORREGIR UNA CATEGORÍA', async () => {
     const p = await pagina();
+    /* La lista solo muestra el mes elegido: hay que pararse en el mes
+       donde de verdad está la compra, no en el último con datos. */
+    const mesCuracao = await mirar(p, () => {
+      const m = (window.Pulso.D.movs.find(x => /curacao/i.test(x.comercio || '')) || {}).fecha;
+      return m ? m.slice(0,7) : null;
+    });
+    if(mesCuracao){ await clic(p, `.meses [data-m="${mesCuracao}"]`, 400); }
     await clic(p, '.barra [data-v="movs"]', 450);
     await tecla(p, '#buscar', 'curacao'); await p.waitForTimeout(400);
     const hay = await contar(p, '#movsLista .mov');
@@ -360,6 +401,20 @@ await seccion('7. LO QUE SE VE ES LO QUE HAY', async () => {
     ok(Math.abs(e.motor - e.pantalla) < 0.02, 'el total grande es el que calcula el motor',
        `${e.pantalla.toFixed(2)} vs ${e.motor.toFixed(2)}`);
     ok(Math.abs(e.totalCats - e.motor) < 0.02, 'las categorías suman el total');
+
+    /* una categoría con dinero tiene que tener al menos un movimiento detrás */
+    const sinVeces = await mirar(p, () => {
+      const malos = [];
+      document.querySelectorAll('#catsLista .cat-fila').forEach(f => {
+        const q = parseFloat((f.querySelector('.cat-monto').childNodes[0].textContent || '')
+                    .replace(/[^0-9.,]/g,'').replace(/,/g,'')) || 0;
+        const veces = parseInt((f.querySelector('.cat-cuerpo em').textContent || '').trim(), 10);
+        if(q > 0 && veces === 0) malos.push(f.querySelector('.n').childNodes[0].textContent.trim());
+      });
+      return malos;
+    });
+    ok(sinVeces.length === 0, 'ninguna categoría dice 0 veces teniendo monto',
+       sinVeces.length ? sinVeces.join(', ') : 'todas cuadran');
     await p.cerrarCtx();
 });
 
@@ -409,6 +464,37 @@ for(const w of [320, 360, 384, 412, 430, 480]){
      malos.length ? malos.join(' · ') : '4 vistas sin cifras cortadas');
   await p.cerrarCtx();
 }
+
+/* ---------- 9b. El botón + y la barra no tapan contenido ---------- */
+await seccion('9b. NADA SE ESCONDE DEBAJO DEL BOTÓN', async () => {
+  const p = await pagina({viewport:{width:412, height:880}});
+  for(const v of ['mes','movs','tarjeta','stats']){
+    await clic(p, `.barra [data-v="${v}"]`, 380);
+    const tapados = await mirar(p, () => {
+      window.scrollTo(0, document.body.scrollHeight);
+      const fab  = document.querySelector('.mas');
+      const nav  = document.querySelector('.barra');
+      const zonas = [fab, nav].filter(Boolean).map(e => e.getBoundingClientRect());
+      const fuera = '.mas,.barra,.velo,.hoja,.aviso,script,style';
+      const out = [];
+      document.querySelectorAll('.vista.on *').forEach(el => {
+        if(el.closest(fuera)) return;
+        if(el.children.length) return;                 // solo hojas con texto propio
+        const t = el.textContent.trim();
+        if(!t) return;
+        const r = el.getBoundingClientRect();
+        if(r.width < 1 || r.height < 1) return;
+        for(const z of zonas)
+          if(r.left < z.right && r.right > z.left && r.top < z.bottom && r.bottom > z.top)
+            out.push('"' + t.slice(0, 22) + '"');
+      });
+      return [...new Set(out)].slice(0, 4);
+    });
+    ok(tapados.length === 0, `al final de ${v} se ve todo`,
+       tapados.length ? 'tapado: ' + tapados.join(' ') : 'nada tapado');
+  }
+  await p.cerrarCtx();
+});
 
 /* ---------- 10. Nada de lo que quitó sigue vivo ---------- */
 console.log('\n10. LO QUE PIDIÓ QUITAR, NO ESTÁ\n');

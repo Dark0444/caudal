@@ -276,7 +276,7 @@ function pintarCats(r){
   $('verTodasCats').textContent = verTodasCats ? 'ver menos' : `ver las ${filas.length}`;
   $('catsLista').innerHTML = ver.map(f => {
     const pct = r.total > 0 ? (f.v / r.total) * 100 : 0;
-    const cuantos = P.movsDe(mesSel).filter(m => m.tipo === 'gasto' && m.cat === f.k).length;
+    const cuantos = P.movsDe(mesSel).filter(m => P.GASTADO.indexOf(m.tipo) >= 0 && m.cat === f.k).length;
     return `<button class="cat-fila" data-cat="${f.k}">
       <span class="cat-ico" style="background:${tenue(f.c.c)};color:${f.c.c}">${f.c.g}</span>
       <span class="cat-cuerpo">
@@ -304,7 +304,8 @@ function pintarDatos(r, c){
   else d.push(['Movimientos', String(r.cuantos), 'en el mes']);
   d.push(['Días que gastaste', `${r.diasConGasto} de ${r.transcurridos}`,
           r.diasConGasto ? `${(r.diasConGasto / Math.max(r.transcurridos,1) * 100).toFixed(0)}% de los días` : '']);
-  d.push(['Día más caro', r.picoDia ? `${r.picoDia}` : '—',
+  d.push(['Día más caro',
+          r.picoDia ? P.fechaLarga(`${mesSel}-${String(r.picoDia).padStart(2,'0')}`).split(' ').slice(0,2).join(' ') : '—',
           r.picoDia ? P.fmt(r.picoMonto) : 'sin gastos']);
   d.push(['De oficina', P.fmt(r.trabajo),
           r.total > 0 ? `${(r.trabajo / r.total * 100).toFixed(0)}% del mes` : '']);
