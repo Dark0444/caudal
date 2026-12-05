@@ -26,15 +26,13 @@ copiar('xlsx/dist/xlsx.full.min.js', 'xlsx.full.min.js');
 
 /* ---- Fuentes ---- */
 const fuentes = [
-  /* DM Sans lleva el texto: humanista, abierta, cómoda de leer a
-     15px en un teléfono. */
-  { paq: '@fontsource/dm-sans', familia: 'DM Sans', pesos: [400, 500, 600, 700] },
-  /* Space Grotesk lleva las cifras y los títulos: cifras de ancho
-     fijo, cero cortado que no se confunde con la O, y un dibujo
-     con carácter propio para que el monto grande sea el que manda.
-     Si una descarga falla, el CSS cae a Manrope y no se rompe nada. */
-  { paq: '@fontsource/space-grotesk', familia: 'Space Grotesk', pesos: [500, 600, 700] },
-  { paq: '@fontsource/manrope', familia: 'Manrope', pesos: [500, 600, 700] }
+  /* Instrument Sans lleva el texto y las cifras: ligeramente
+     estrecha, así que un monto largo cabe sin encoger el tamaño. */
+  { paq: '@fontsource/instrument-sans', familia: 'Instrument Sans', pesos: [400, 500, 600, 700] },
+  /* Bricolage Grotesque, solo para la palabra del veredicto y los
+     títulos. Tiene carácter propio y a 80px se nota: es el único
+     sitio donde la tipografía habla tan fuerte como el dato. */
+  { paq: '@fontsource/bricolage-grotesque', familia: 'Bricolage Grotesque', pesos: [600, 700, 800] }
 ];
 
 let css = '/* Fuentes locales: el APK no depende de Google Fonts */\n';

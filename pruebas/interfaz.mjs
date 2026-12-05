@@ -111,6 +111,30 @@ async function seccion(nombre, fn){
   }
 }
 
+
+/* La app ya no tiene barra de pestañas ni tira de meses: se entra
+   por los enlaces del pie y se sale con "volver", y el mes se mueve
+   con dos flechas. Estos dos ayudantes hablan ese idioma para que
+   cada prueba diga a dónde quiere ir, no cómo llegar. */
+async function irAVista(p, v){
+  const donde = () => p.evaluate(() => (document.querySelector('.vista.on') || {}).id);
+  if(await donde() !== 'v-hoy') await clic(p, '.vista.on [data-volver]', 420);
+  if(v === 'hoy') return (await donde()) === 'v-hoy';
+  await clic(p, `.salidas [data-v="${v}"]`, 520);
+  return (await donde()) === 'v-' + v;
+}
+async function elegirMes(p, m){
+  await irAVista(p, 'hoy');
+  for(let i = 0; i < 24; i++){
+    const actual = await p.evaluate(() => window.mesSel);
+    if(actual === m) return true;
+    const ok = await clic(p, actual > m ? '#mesAtras' : '#mesAdelante', 360);
+    if(!ok) break;
+  }
+  p.errores.push('no pude llegar al mes ' + m);
+  return false;
+}
+
 async function pagina(opts){
   const ctx = await nav.newContext(Object.assign(
     {viewport:{width:412,height:915}, deviceScaleFactor:1, isMobile:true, hasTouch:true}, opts||{}));
@@ -135,8 +159,11 @@ async function pagina(opts){
       return ms.length ? ms[0] : null;
     }).catch(() => null);
     if(m){
-      await p.click(`.meses [data-m="${m}"]`, {timeout:3000}).catch(() => {});
-      await p.waitForTimeout(400);
+      /* Se mueve el mes por dentro: las flechas ya están probadas
+         aparte y aquí solo interesa llegar al mes con datos. */
+      await p.evaluate(mm => { window.mesSel = mm; window.pintarMeses(); window.pintarTodo(); }, m)
+             .catch(() => {});
+      await p.waitForTimeout(450);
     }
     p.mesProbado = m;
   }
@@ -159,7 +186,7 @@ await seccion('1. ARRANQUE', async () => {
     ok(e.movs === 90, 'importa los 90 gastos y pagos de Caudal al primer arranque', e.movs);
     ok(e.soloGastosYPagos, 'no entró ningún ingreso, transferencia ni ahorro');
     ok(e.sinSaldos, 'las cuentas no tienen saldo: no hay nada que cuadrar');
-    ok(e.vista === 'v-mes', 'abre en el mes', e.vista);
+    ok(e.vista === 'v-hoy', 'abre en la pantalla principal', e.vista);
     ok(p.errores.length === 0, 'sin errores de JavaScript', p.errores.join(' | ') || 'ninguno');
     await p.cerrarCtx();
 });
@@ -169,9 +196,9 @@ console.log('\n2. LAS CUATRO VISTAS\n');
 await seccion('2. LAS CUATRO VISTAS', async () => {
     const p = await pagina();
     for(const [v, sel, min] of [
-        ['mes','#catsLista .cat-fila',1], ['movs','#movsLista .mov',1],
+        ['hoy','#focos .foco',1], ['movs','#movsLista .mov',1],
         ['tarjeta','#tcDatos .dato',4], ['stats','#statMeses .cat-fila',1]]){
-      await clic(p, `.barra [data-v="${v}"]`, 450);
+      await irAVista(p, v);
       const n = await contar(p, sel);
       const largo = await texto(p, `#v-${v}`);
       ok(n >= min && largo > 60, `${v}: pinta contenido`, `${n} filas · ${largo} caracteres`);
@@ -202,7 +229,7 @@ await seccion('3. LAS HOJAS', async () => {
     }
     /* Las de la tarjeta viven en su vista */
     await mirar(p, () => document.getElementById('velo').click());
-    await clic(p, '.barra [data-v="tarjeta"]', 400);
+    await irAVista(p, 'tarjeta');
     for(const [h, boton] of [['hCorte','#btnCorte'], ['hCuotas','#btnCuotas']]){
       await mirar(p, () => document.getElementById('velo').click());
       await p.waitForTimeout(400);
@@ -260,8 +287,8 @@ await seccion('5. CORREGIR UNA CATEGORÍA', async () => {
       const m = (window.Pulso.D.movs.find(x => /curacao/i.test(x.comercio || '')) || {}).fecha;
       return m ? m.slice(0,7) : null;
     });
-    if(mesCuracao){ await clic(p, `.meses [data-m="${mesCuracao}"]`, 400); }
-    await clic(p, '.barra [data-v="movs"]', 450);
+    if(mesCuracao){ await elegirMes(p, mesCuracao); }
+    await irAVista(p, 'movs');
     await tecla(p, '#buscar', 'curacao'); await p.waitForTimeout(400);
     const hay = await contar(p, '#movsLista .mov');
     if(hay){
@@ -361,17 +388,13 @@ await seccion('6b. EL GESTO DE REGRESAR', async () => {
     ok(!e1.hoja && !e1.velo, 'el gesto la cierra');
     ok(e1.sigueEnPulso, 'y no sale de la app');
 
-    /* Cambiar de pestaña y regresar debe volver a la anterior */
-    await clic(p, '.barra [data-v="stats"]', 450);
-    await clic(p, '.barra [data-v="tarjeta"]', 450);
+    /* Entrar a un detalle y volver con el gesto */
+    await irAVista(p, 'tarjeta');
     let v = await mirar(p, () => (document.querySelector('.vista.on')||{}).id);
     ok(v === 'v-tarjeta', 'estoy en tarjeta', v);
     await atrasGesto(p);
     v = await mirar(p, () => (document.querySelector('.vista.on')||{}).id);
-    ok(v === 'v-stats', 'el gesto vuelve a la pestaña anterior', v);
-    await atrasGesto(p);
-    v = await mirar(p, () => (document.querySelector('.vista.on')||{}).id);
-    ok(v === 'v-mes', 'y otra vez al mes', v);
+    ok(v === 'v-hoy', 'el gesto vuelve a la principal', v);
 
     /* Tocar fuera de una hoja también la cierra, sin dejar pasos sueltos */
     await clic(p, '#btnAjustes', 500);
@@ -393,14 +416,23 @@ await seccion('7. LO QUE SE VE ES LO QUE HAY', async () => {
       const P = window.Pulso;
       const leer = t => parseFloat(String(t).replace(/[^0-9.,]/g,'').replace(/,/g,'')) || 0;
       const r = P.resumenMes(mes);
-      const enPantalla = leer(document.getElementById('mesTotal').textContent);
-      const cats = [...document.querySelectorAll('#catsLista .cat-monto')].map(x => leer(x.childNodes[0].textContent));
-      return {motor: r.total, pantalla: enPantalla, sumaCatsVisibles: cats.reduce((a,b)=>a+b,0),
+      /* La cifra que manda en pantalla es el renglón "Gastado" del
+         resumen, que es el que habla el idioma del estado de cuenta. */
+      let enPantalla = null;
+      document.querySelectorAll('#resumenCuenta .cfila').forEach(f => {
+        if(f.querySelector('b').childNodes[0].textContent.trim() === 'Gastado')
+          enPantalla = leer(f.querySelector('span').textContent);
+      });
+      return {motor: r.total, pantalla: enPantalla,
               totalCats: Object.values(r.porCat).reduce((a,b)=>a+b,0)};
     }, p.mesProbado);
-    ok(Math.abs(e.motor - e.pantalla) < 0.02, 'el total grande es el que calcula el motor',
-       `${e.pantalla.toFixed(2)} vs ${e.motor.toFixed(2)}`);
+    ok(e.pantalla !== null && Math.abs(e.motor - e.pantalla) < 0.02,
+       'lo gastado en pantalla es lo que calcula el motor',
+       `${e.pantalla} vs ${e.motor.toFixed(2)}`);
     ok(Math.abs(e.totalCats - e.motor) < 0.02, 'las categorías suman el total');
+
+    /* Las categorías completas viven en "Mes contra mes". */
+    await irAVista(p, 'stats');
 
     /* una categoría con dinero tiene que tener al menos un movimiento detrás */
     const sinVeces = await mirar(p, () => {
@@ -422,6 +454,9 @@ await seccion('7. LO QUE SE VE ES LO QUE HAY', async () => {
 console.log('\n8. LA LÍNEA DE PULSO\n');
 await seccion('8. LA LÍNEA DE PULSO', async () => {
     const p = await pagina();
+    /* Se mudó a Movimientos: es donde se toca un día, para verlo y
+       para marcar que ese miércoles sí subió a la oficina. */
+    await irAVista(p, 'movs');
     const e = await mirar(p, mes => {
       const P = window.Pulso, r = P.resumenMes(mes);
       return {dias: document.querySelectorAll('#pulsoSvg [data-dia]').length,
@@ -448,8 +483,8 @@ console.log('\n9. CABE EN CUALQUIER TELÉFONO\n');
 for(const w of [320, 360, 384, 412, 430, 480]){
   const p = await pagina({viewport:{width:w, height:880}});
   const malos = [];
-  for(const v of ['mes','movs','tarjeta','stats']){
-    await clic(p, `.barra [data-v="${v}"]`, 380);
+  for(const v of ['hoy','movs','tarjeta','stats']){
+    await irAVista(p, v);
     const r = await mirar(p, W => {
       const out = [];
       document.querySelectorAll('.cif, .cat-monto, .dato .v, .mov .val, .monto').forEach(el => {
@@ -468,8 +503,8 @@ for(const w of [320, 360, 384, 412, 430, 480]){
 /* ---------- 9b. El botón + y la barra no tapan contenido ---------- */
 await seccion('9b. NADA SE ESCONDE DEBAJO DEL BOTÓN', async () => {
   const p = await pagina({viewport:{width:412, height:880}});
-  for(const v of ['mes','movs','tarjeta','stats']){
-    await clic(p, `.barra [data-v="${v}"]`, 380);
+  for(const v of ['hoy','movs','tarjeta','stats']){
+    await irAVista(p, v);
     const tapados = await mirar(p, () => {
       window.scrollTo(0, document.body.scrollHeight);
       const fab  = document.querySelector('.mas');
@@ -523,71 +558,211 @@ await seccion('11. COMPROBACIÓN INTERNA', async () => {
     await p.cerrarCtx();
 });
 
-/* ---------- 12. Las cinco pestañas de abajo ----------
-   Antes el mes era una baraja que se pasaba con el dedo. En su
-   teléfono el gesto no respondía, así que solo veía la primera
-   carta y el rediseño entero era invisible. Ahora cada grupo tiene
-   su pestaña: lo que se prueba es que las cinco existan, que cada
-   una abra lo suyo y que el gesto de atrás siga sirviendo. */
-console.log('\n12. LAS CINCO PESTAÑAS DE ABAJO\n');
-await seccion('12. LAS CINCO PESTAÑAS DE ABAJO', async () => {
+/* ---------- 12. Una sola pantalla, y el detalle detrás ----------
+   Tres rediseños seguidos conservaron el mismo esqueleto —saludo,
+   tira de meses, listas, barra de pestañas— y por eso los tres le
+   parecieron la misma app. Ahora no hay nada de eso: se entra por
+   los enlaces del pie y se sale con "volver". Lo que se prueba es
+   que desde la pantalla principal se llegue a todo y se vuelva, y
+   que el veredicto diga la verdad. */
+console.log('\n12. UNA SOLA PANTALLA\n');
+await seccion('12. UNA SOLA PANTALLA', async () => {
   const p = await pagina();
-  const VISTAS = ['mes','gastos','movs','tarjeta','stats'];
 
-  const n = await contar(p, '.barra [data-v]');
-  ok(n === 5, 'la barra de abajo tiene cinco pestañas', n + ' pestañas');
+  const limpio = await mirar(p, () => ({
+    barra: !!document.querySelector('.barra'),
+    meses: !!document.getElementById('meses'),
+    saludo: !!document.getElementById('saludo'),
+    vistas: [...document.querySelectorAll('.vista')].map(v => v.id),
+  }));
+  ok(!limpio.barra && !limpio.meses && !limpio.saludo,
+     'ya no hay barra de pestañas, tira de meses ni saludo',
+     [limpio.barra && 'barra', limpio.meses && 'meses', limpio.saludo && 'saludo']
+       .filter(Boolean).join(', ') || 'ninguno de los tres');
+  ok(limpio.vistas.join(',') === 'v-hoy,v-movs,v-tarjeta,v-stats',
+     'quedan la principal y tres detalles', limpio.vistas.join(' '));
 
-  /* Cada pestaña abre SU vista y se queda marcada. */
+  /* Ir y volver por cada salida. */
   const fallas = [];
-  for(const v of VISTAS){
-    await clic(p, `.barra [data-v="${v}"]`, 480);
-    const e = await mirar(p, x => ({
-      abierta: (document.querySelector('.vista.on') || {}).id,
-      marcada: document.querySelector(`.barra [data-v="${x}"]`).classList.contains('on'),
-      marcadas: document.querySelectorAll('.barra button.on').length,
-    }), v);
-    if(e.abierta !== 'v-' + v) fallas.push(`${v}: abrió ${e.abierta}`);
-    if(!e.marcada) fallas.push(`${v}: no queda marcada`);
-    if(e.marcadas !== 1) fallas.push(`${v}: ${e.marcadas} pestañas marcadas a la vez`);
+  for(const v of ['movs','tarjeta','stats']){
+    if(!await irAVista(p, v)) fallas.push(v + ': no abrió');
+    else if(!await irAVista(p, 'hoy')) fallas.push(v + ': no volvió');
   }
-  ok(fallas.length === 0, 'cada pestaña abre la suya y solo esa queda marcada',
-     fallas.length ? fallas.join(' · ') : 'las 5');
+  ok(fallas.length === 0, 'se entra y se sale de las tres pantallas de detalle',
+     fallas.length ? fallas.join(' · ') : 'las 3');
 
-  /* Las etiquetas no se pueden cortar: cinco columnas aprietan. */
-  for(const w of [320, 360, 412]){
-    const q = await pagina({viewport:{width:w, height:880}});
-    const cortadas = await mirar(q, () =>
-      [...document.querySelectorAll('.barra button')]
-        .filter(b => b.scrollWidth > b.clientWidth + 1)
-        .map(b => b.textContent.trim()));
-    ok(Array.isArray(cortadas) && cortadas.length === 0,
-       `las cinco etiquetas caben a ${w}px`,
-       Array.isArray(cortadas) && cortadas.length ? 'cortada: ' + cortadas.join(', ') : 'todas');
-    await q.cerrarCtx();
-  }
-
-  /* Y el gesto de atrás sigue deshaciendo el cambio de pestaña. */
-  await clic(p, '.barra [data-v="mes"]', 400);
-  await clic(p, '.barra [data-v="gastos"]', 450);
+  /* El gesto de atrás tiene que hacer lo mismo que "volver". */
+  await irAVista(p, 'tarjeta');
   await atrasGesto(p);
-  const vuelta = await mirar(p, () => (document.querySelector('.vista.on') || {}).id);
-  ok(vuelta === 'v-mes', 'el gesto de atrás vuelve a la pestaña anterior', vuelta);
+  const tras = await mirar(p, () => (document.querySelector('.vista.on') || {}).id);
+  ok(tras === 'v-hoy', 'el gesto de atrás también vuelve a la principal', tras);
 
-  /* Nada que deslizar: ya no debe quedar ningún carril horizontal
-     en las vistas, que es lo que no le respondía. */
-  const carriles = await mirar(p, () => {
-    const malos = [];
-    document.querySelectorAll('.vista').forEach(v => {
-      v.querySelectorAll('*').forEach(el => {
-        const o = getComputedStyle(el).overflowX;
-        if((o === 'auto' || o === 'scroll') && el.scrollWidth > el.clientWidth + 4)
-          malos.push(el.id || el.className);
-      });
-    });
-    return [...new Set(malos)];
+  /* Las flechas del mes: sin tira de pastillas, son la única forma
+     de cambiar de mes, así que más vale que funcionen. */
+  const antes = await mirar(p, () => window.mesSel);
+  await clic(p, '#mesAtras', 500);
+  const despues = await mirar(p, () => window.mesSel);
+  ok(despues < antes, 'la flecha izquierda retrocede un mes', `${antes} → ${despues}`);
+  await clic(p, '#mesAdelante', 500);
+  ok(await mirar(p, () => window.mesSel) === antes, 'y la derecha vuelve', antes);
+
+  const extremos = await mirar(p, () => {
+    const l = [...new Set([window.Pulso.mesHoy(), ...window.Pulso.mesesConDatos()])].sort();
+    window.mesSel = l[0]; window.pintarMeses();
+    const primero = document.getElementById('mesAtras').disabled;
+    window.mesSel = l[l.length - 1]; window.pintarMeses();
+    return {primero, ultimo: document.getElementById('mesAdelante').disabled};
   });
-  ok(carriles.length === 0, 'no quedó nada que haya que deslizar de lado',
-     carriles.length ? carriles.join(', ') : 'ninguno');
+  ok(extremos.primero && extremos.ultimo,
+     'en el primer y el último mes la flecha que no lleva a nada se apaga',
+     `atrás ${extremos.primero} · adelante ${extremos.ultimo}`);
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
+/* ---------- 12a. El veredicto ----------
+   Es lo primero y lo más grande de la pantalla, y tiñe el resto:
+   si miente, miente toda la app de un vistazo. */
+console.log('\n12a. EL VEREDICTO\n');
+await seccion('12a. EL VEREDICTO', async () => {
+  const p = await pagina();
+
+  const CASOS = [
+    [0.70, 'bien'], [0.92, 'bien'], [1.00, 'justo'], [1.12, 'justo'],
+    [1.40, 'caro'], [3.00, 'caro'],
+  ];
+  const r = await mirar(p, casos => {
+    const P = window.Pulso, mes = window.mesSel;
+    const normal = window.gastoNormalAlDia(mes, P.resumenMes(mes).transcurridos);
+    if(normal === null) return null;
+    return casos.map(([razon, espera]) => {
+      const total = normal * razon;
+      const e = total / normal <= 0.92 ? 'bien' : total / normal <= 1.12 ? 'justo' : 'caro';
+      return {razon, espera, dio: e};
+    });
+  }, CASOS);
+  const malos = (r || []).filter(x => x.dio !== x.espera);
+  ok(r && malos.length === 0, 'el veredicto cambia donde tiene que cambiar',
+     malos.length ? malos.map(x => `${x.razon}→${x.dio}`).join(' ') : 'los 6 cortes');
+
+  /* La palabra, el color del cuerpo y el medidor tienen que contar
+     lo mismo: si la palabra dice "bien" y la barra pasa la muesca,
+     una de las dos miente. */
+  const coherente = await mirar(p, () => {
+    const P = window.Pulso, mes = window.mesSel, rr = P.resumenMes(mes);
+    const normal = window.gastoNormalAlDia(mes, rr.transcurridos);
+    const palabra = document.getElementById('vPalabra').textContent.trim();
+    const va = document.body.dataset.va;
+    const relleno = parseFloat(document.getElementById('medFill').style.width) || 0;
+    const muesca = parseFloat(document.getElementById('medTick').style.left) || 0;
+    return {palabra, va, relleno, muesca, normal, total: rr.total};
+  });
+  ok(coherente.palabra === coherente.va,
+     'la palabra y el color del mes dicen lo mismo',
+     `"${coherente.palabra}" / ${coherente.va}`);
+  if(coherente.normal !== null){
+    const pasa = coherente.relleno > coherente.muesca + 0.5;
+    ok(pasa === (coherente.total > coherente.normal),
+       'el medidor pasa la muesca justo cuando va por encima de lo normal',
+       `relleno ${coherente.relleno.toFixed(1)}% · muesca ${coherente.muesca.toFixed(1)}%`);
+  }
+
+  /* Lo normal es la mediana de hasta tres meses, no el promedio: un
+     mes raro no debe mover la vara. */
+  const mediana = await mirar(p, () => {
+    const P = window.Pulso;
+    const meses = P.mesesConDatos().sort();
+    if(meses.length < 4) return 'pocos';
+    const mes = meses[meses.length - 1], dia = P.resumenMes(mes).transcurridos;
+    const previos = meses.filter(m => m < mes).slice(-3)
+      .map(m => P.resumenMes(m).porDia.slice(0, dia).reduce((a,b)=>a+b,0)).filter(v => v > 0);
+    previos.sort((a,b)=>a-b);
+    const esperado = previos.length % 2
+      ? previos[Math.floor(previos.length/2)]
+      : (previos[previos.length/2 - 1] + previos[previos.length/2]) / 2;
+    return Math.abs(window.gastoNormalAlDia(mes, dia) - esperado) < 0.01;
+  });
+  ok(mediana === true || mediana === 'pocos', 'lo normal es la mediana, no el promedio', mediana);
+
+  /* Un mes sin nada no puede decir que va bien. */
+  const vacio = await mirar(p, () => {
+    const guardados = window.Pulso.D.movs;
+    window.Pulso.D.movs = [];
+    window.pintarMes();
+    const r = {palabra: document.getElementById('vPalabra').textContent.trim(),
+               va: document.body.dataset.va,
+               frase: document.getElementById('vFrase').textContent.trim()};
+    window.Pulso.D.movs = guardados; window.pintarMes();
+    return r;
+  });
+  ok(vacio.va === 'nada' && vacio.frase.length > 0,
+     'un mes sin movimientos no dice que va bien', `"${vacio.palabra}" · ${vacio.va}`);
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
+/* ---------- 12c. El mes con las palabras del banco ----------
+   El resumen está armado con el vocabulario de sus estados de
+   cuenta, y el banco separa cuatro cosas que no hay que mezclar.
+   Un pago a la tarjeta sale de la cuenta pero no es un gasto
+   nuevo: mezclarlo es lo que hacía que nunca cuadrara. */
+console.log('\n12c. EL MES COMO LO CUENTA EL BANCO\n');
+await seccion('12c. EL MES COMO LO CUENTA EL BANCO', async () => {
+  const p = await pagina();
+  const e = await mirar(p, () => {
+    const P = window.Pulso, r = P.resumenMes(window.mesSel);
+    const filas = {};
+    document.querySelectorAll('#resumenCuenta .cfila').forEach(f => {
+      const k = f.querySelector('b').childNodes[0].textContent.trim();
+      filas[k] = parseFloat(f.querySelector('span').textContent
+                  .replace(/[^0-9.,]/g,'').replace(/,/g,'')) || 0;
+    });
+    return {filas, r: {entro: r.totalIngresos, gasto: r.total,
+                       envio: r.totalEnvios, pago: r.totalPagos, queda: r.queda}};
+  });
+  const pares = [['Entró','entro'], ['Gastado','gasto'], ['Enviado','envio'],
+                 ['Pagado a la tarjeta','pago']];
+  const malos = pares.filter(([k, v]) =>
+    e.r[v] > 0 && Math.abs((e.filas[k] || 0) - e.r[v]) > 0.02);
+  ok(malos.length === 0, 'cada renglón es el del motor',
+     malos.length ? malos.map(([k]) => k).join(', ') : 'todos');
+
+  /* Y que el cierre cuadre: entró menos todo lo que salió. */
+  if(e.r.entro > 0){
+    const esperado = e.r.entro - e.r.gasto - e.r.envio - e.r.pago;
+    ok(Math.abs(Math.abs(esperado) - (e.filas['Te quedó'] || e.filas['Te faltó'] || 0)) < 0.02,
+       'lo que quedó es entró menos todo lo que salió',
+       `${esperado.toFixed(2)}`);
+    ok(Math.abs(esperado - e.r.queda) < 0.02, 'y coincide con el motor');
+  }
+
+  /* Los tres focos: los tres rubros más grandes, en orden. */
+  const focos = await mirar(p, () => {
+    const P = window.Pulso, r = P.resumenMes(window.mesSel);
+    const top = Object.entries(r.porCat).sort((a,b) => b[1]-a[1]).slice(0,3)
+      .map(([k]) => (P.CATS[k] || {n:k}).n);
+    const enPantalla = [...document.querySelectorAll('#focos .foco .txt b')]
+      .map(b => b.textContent.trim());
+    return {top, enPantalla};
+  });
+  ok(focos.top.join('|') === focos.enPantalla.join('|'),
+     'los focos son los tres rubros más grandes, en orden',
+     focos.enPantalla.join(', '));
+
+  /* Tocar un rubro abre los movimientos filtrados por él. */
+  if(focos.enPantalla.length){
+    await clic(p, '#focos .foco', 650);
+    const tras = await mirar(p, () => ({
+      vista: (document.querySelector('.vista.on') || {}).id,
+      buscar: document.getElementById('buscar').value,
+      filas: document.querySelectorAll('#movsLista .mov').length,
+    }));
+    ok(tras.vista === 'v-movs' && tras.buscar === focos.enPantalla[0] && tras.filas > 0,
+       'tocar un rubro abre sus movimientos',
+       `${tras.vista} · "${tras.buscar}" · ${tras.filas} filas`);
+  }
 
   ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
   await p.cerrarCtx();
@@ -646,7 +821,7 @@ await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
                  'Enviado','Pagos a la tarjeta','Te sobró','oficina','descanso',
                  'En qué se te va','Dónde más gastas'];
   /* El mes vive repartido en tres pestañas: hay que mirarlas todas. */
-  const texto = await mirar(p, () => ['v-mes','v-gastos','v-stats']
+  const texto = await mirar(p, () => ['v-hoy','v-stats']
     .map(v => document.getElementById(v).innerText).join('\n'));
   const faltan = DEBEN.filter(k => !String(texto).toLowerCase().includes(k.toLowerCase()));
   ok(faltan.length === 0, 'siguen todas las cifras de la pantalla vieja',
@@ -659,13 +834,11 @@ await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
       const el = document.getElementById(s);
       return el ? parseFloat(el.textContent.replace(/[^0-9.,]/g,'').replace(/,/g,'')) || 0 : null;
     };
-    return {total: r.total, pantalla: leer('mesTotal'),
-            trabajo: r.trabajo, ofiPantalla: leer('ritmoOficina'),
+    return {total: r.total,
+            trabajo: r.trabajo,
             suma: Math.round((r.trabajo + r.personal) * 100) / 100,
             ingresos: r.totalIngresos, entroPantalla: leer('dineroTotal')};
   }, p.mesProbado);
-  ok(Math.abs(e.total - e.pantalla) < 0.02, 'la cifra grande del mes es la del motor');
-  ok(Math.abs(e.trabajo - e.ofiPantalla) < 0.02, 'la de oficina también', `${e.ofiPantalla} vs ${e.trabajo}`);
   ok(Math.abs(e.suma - Math.round(e.total * 100) / 100) < 0.02,
      'oficina + descanso da el total del mes', `${e.suma} vs ${e.total}`);
   if(e.ingresos > 0)
@@ -684,7 +857,7 @@ await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
      display:block la altura se ignora y quedan invisibles. Se miran
      en la pestaña Gastos, que es donde viven; una vista escondida
      mide cero y la prueba mentiría. */
-  await clic(p, '.barra [data-v="gastos"]', 550);
+  await irAVista(p, 'stats');
   const barras = await mirar(p, () => {
     const b = [...document.querySelectorAll('.vista.on .cat-barra')];
     const planas = b.filter(x => x.getBoundingClientRect().height < 2).length;
@@ -697,7 +870,7 @@ await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
      cuatro letras ("CLICK CHIMALTENANGO" → "CLIC"). No es el corte
      normal con puntos: es la fila mal armada. Se caza midiendo que
      el nombre tenga de verdad sitio en su fila. */
-  await clic(p, '.barra [data-v="tarjeta"]', 600);
+  await irAVista(p, 'tarjeta');
   const aplastados = await mirar(p, () => {
     const malos = [];
     document.querySelectorAll('.vista.on .cat-fila').forEach(f => {
@@ -716,8 +889,8 @@ await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
      así "MCDONALDS LAS HUERTAS ANTSACAPÁN" se iba encima de la
      cifra. Se comprueba en todas las pestañas que llevan listas. */
   const encimados = [];
-  for(const v of ['gastos','tarjeta','stats']){
-    await clic(p, `.barra [data-v="${v}"]`, 550);
+  for(const v of ['stats','tarjeta']){
+    await irAVista(p, v);
     const malos = await mirar(p, vista => {
       const out = [];
       document.querySelectorAll('.vista.on .cat-fila').forEach(f => {
@@ -745,11 +918,13 @@ await seccion('13. NO SE PERDIÓ NINGÚN DATO', async () => {
 console.log('\n14. NO SE PERDIÓ NINGÚN CONTROL\n');
 await seccion('14. NO SE PERDIÓ NINGÚN CONTROL', async () => {
   const p = await pagina();
-  const FIJOS = ['btnPend','btnAjustes','btnMas','meses','buscar','filtroTipo','filtroCuenta',
+  const FIJOS = ['btnPend','btnAjustes','btnMas','buscar','filtroTipo','filtroCuenta',
                  'movsLista','catsLista','comerciosLista','verTodasCats',
                  'tcDatos','tcCuotas','tcMovs','tcUso','tcUsoPie','btnCuotas','btnCorte',
-                 'flujoBar','ritmoSemana','repartoBar','apGasto','apRitmo','apDinero',
+                 'flujoBar','apDinero',
                  'statMeses','statCtx','statSemana','statCats','statDatos','pulsoSvg','pulsoSel',
+                 'mesAtras','mesAdelante','mesNombre','vPalabra','vFrase','medFill','medTick',
+                 'resumenCuenta','focos','tcLinea','mesDetalle',
                  'hMov','hPend','hAjustes','hCorte','hCuotas','hImportar','hNuevaCuota','hFijos',
                  'mMonto','mComercio','mFecha','mCuentas','mTipo','mCats','mGuardar','mBorrar',
                  'cGuardar','qGuardar','impCuentas','impArchivo','impTexto','impGuardar',

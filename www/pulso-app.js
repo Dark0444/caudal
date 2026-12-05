@@ -7,8 +7,12 @@ const P = window.Pulso;
 const $ = x => document.getElementById(x);
 const vibrar = ms => { try{ navigator.vibrate && navigator.vibrate(ms); }catch(e){} };
 
-let mesSel = P.mesHoy();
-let vistaSel = 'mes';
+/* `var` y no `let` a propósito: así el mes y la vista quedan
+   visibles en window y la batería de pruebas puede leerlos para
+   comprobar en qué estado está la app, sin que la app tenga que
+   exponer un gancho de pruebas que luego viaja dentro del APK. */
+var mesSel = P.mesHoy();
+var vistaSel = 'hoy';
 let diaSel = null;          // día tocado en la línea de pulso
 let filtroTipo = 'todos';
 let filtroCuenta = '';
@@ -94,61 +98,233 @@ $('velo').onclick = cerrar;
    CABECERA Y MESES
    ========================================================== */
 function pintarCabecera(){
-  const h = new Date();
-  const hr = h.getHours();
-  const saludo = hr < 12 ? 'Buenos días' : hr < 19 ? 'Buenas tardes' : 'Buenas noches';
-  $('saludo').childNodes[0].nodeValue = saludo;
-  $('subSaludo').textContent = `${P.fechaLarga(P.hoy())} · ${P.nombreMes(P.mesHoy())}`;
-
   const n = P.sinVer().length;
   $('pendPunto').textContent = n > 9 ? '9+' : n;
   $('pendPunto').classList.toggle('oculto', n === 0);
 }
 
-function pintarMeses(){
-  /* Siempre se ofrece el mes en curso, aunque todavía no tenga
-     nada: es el que va a mirar al abrir la app. */
+/* El mes se cambia con dos flechas, no con una tira de pastillas:
+   casi siempre mira el mes en curso o el anterior, y una fila de
+   catorce botones para eso es ruido. */
+function mesesDisponibles(){
   const conDatos = P.mesesConDatos();
-  const lista = [...new Set([P.mesHoy(), ...conDatos])].sort().reverse().slice(0, 14);
-  if(lista.indexOf(mesSel) < 0) mesSel = lista[0];
-  $('meses').innerHTML = lista.map(m =>
-    `<button class="mes-chip${m === mesSel ? ' on' : ''}" data-m="${m}">${P.nombreMesCorto(m)}</button>`
-  ).join('');
+  return [...new Set([P.mesHoy(), ...conDatos])].sort();
 }
-$('meses').onclick = e => {
-  const b = e.target.closest('[data-m]');
-  if(!b) return;
-  mesSel = b.dataset.m; diaSel = null;
+function pintarMeses(){
+  const l = mesesDisponibles();
+  if(l.indexOf(mesSel) < 0) mesSel = l[l.length - 1];
+  const i = l.indexOf(mesSel);
+  $('mesNombre').textContent = P.nombreMes(mesSel);
+  $('mesAtras').disabled = i <= 0;
+  $('mesAdelante').disabled = i >= l.length - 1;
+}
+function moverMes(paso){
+  const l = mesesDisponibles(), i = l.indexOf(mesSel) + paso;
+  if(i < 0 || i >= l.length) return;
+  mesSel = l[i]; diaSel = null;
   pintarMeses(); pintarTodo(); vibrar(8);
-};
+}
+$('mesAtras').onclick = () => moverMes(-1);
+$('mesAdelante').onclick = () => moverMes(1);
 
 /* ==========================================================
-   VISTA: MES
+   LA PANTALLA ÚNICA
+
+   Abre con una palabra y una frase: la respuesta antes que los
+   datos. Debajo, el mes contado como lo cuenta su estado de
+   cuenta —entró, gastado, enviado, pago a la tarjeta—, porque es
+   el modelo que él ya tiene en la cabeza y el que manda.
    ========================================================== */
+
+/* Lo normal: cuánto llevaba gastado a estas alturas en los meses
+   anteriores. La mediana de hasta tres, no el promedio: un mes raro
+   —el de la tele a cuotas— no debe mover la vara. */
+function gastoNormalAlDia(mes, dia){
+  const previos = P.mesesConDatos().filter(m => m < mes).sort().slice(-3);
+  const puntos = previos.map(m => {
+    const r = P.resumenMes(m);
+    return r.porDia.slice(0, dia).reduce((a, b) => a + b, 0);
+  }).filter(v => v > 0);
+  if(!puntos.length) return null;
+  puntos.sort((a, b) => a - b);
+  const i = Math.floor(puntos.length / 2);
+  return puntos.length % 2 ? puntos[i] : (puntos[i - 1] + puntos[i]) / 2;
+}
+
 function pintarMes(){
   const c = P.comparar(mesSel);
   const r = c.hoy;
+  const normal = gastoNormalAlDia(mesSel, r.transcurridos);
 
-  $('mesRotulo').textContent = r.esMesActual ? 'Llevas gastado' : 'Gastaste';
-  $('mesTotal').textContent = P.fmt(r.total);
-
-  const pie = [];
-  if(c.pct !== null){
-    const sube = c.dif > 0;
-    const señal = sube ? '↑' : '↓';
-    pie.push(`<span class="delta ${sube ? 'sube' : 'baja'}">${señal} ${Math.abs(c.pct).toFixed(0)}%</span>`);
-    pie.push(`<span>${c.parcial ? 'que a estas alturas del mes pasado' : 'que el mes pasado'}</span>`);
-  }else if(r.total > 0){
-    pie.push('<span>no hay mes anterior con qué comparar</span>');
+  /* ---- El veredicto ---- */
+  let estado = 'nada', palabra = 'sin datos', eti = '';
+  if(r.total <= 0 && r.totalIngresos <= 0){
+    palabra = 'vacío';
+    eti = r.esMesActual ? 'Este mes va' : 'Ese mes quedó';
+  }else if(normal === null){
+    estado = 'nada'; palabra = 'nuevo'; eti = 'Este mes es';
+  }else{
+    const razon = r.total / normal;
+    estado  = razon <= 0.92 ? 'bien' : razon <= 1.12 ? 'justo' : 'caro';
+    palabra = estado;
+    eti = r.esMesActual ? 'Vas' : 'Fuiste';
   }
-  if(r.esMesActual) pie.push(`<span style="color:var(--texto-3)">día ${r.transcurridos} de ${r.dias}</span>`);
-  $('mesPie').innerHTML = pie.join('');
+  document.body.dataset.va = estado;
+  $('vEti').textContent = eti;
+  $('vPalabra').textContent = palabra;
 
-  pintarPulso(r);
+  /* ---- La frase ---- */
+  const q = v => `<span class="q">${P.fmt(v)}</span>`;
+  const f = [];
+  if(r.total > 0 || r.totalIngresos > 0){
+    /* Dos frases cortas y se acabó. La comparación contra el mes
+       pasado y el reparto por rubro están más abajo o detrás de un
+       toque: si todo se dice aquí, no se lee nada. */
+    const dias = `${r.transcurridos} ${r.transcurridos === 1 ? 'día' : 'días'}`;
+    if(normal === null){
+      f.push(r.esMesActual ? `Llevas ${q(r.total)} en ${dias}.`
+                           : `Gastaste ${q(r.total)}.`);
+    }else{
+      const d = r.total - normal;
+      const igual = Math.abs(d) < normal * 0.05;
+      f.push(r.esMesActual
+        ? (igual ? `Llevas ${q(r.total)} en ${dias}, justo lo de siempre a estas alturas.`
+                 : `Llevas ${q(r.total)} en ${dias}, ${q(Math.abs(d))} <b>${d > 0 ? 'más' : 'menos'}</b> de lo normal.`)
+        : (igual ? `Gastaste ${q(r.total)}, lo de siempre.`
+                 : `Gastaste ${q(r.total)}, ${q(Math.abs(d))} <b>${d > 0 ? 'más' : 'menos'}</b> de lo normal.`));
+    }
+    if(r.esMesActual && r.transcurridos >= 3 && r.proyeccion > 0)
+      f.push(`A este ritmo cierras en ${q(r.proyeccion)}.`);
+  }else{
+    f.push(r.esMesActual ? 'Todavía no se ha movido nada este mes.'
+                         : 'No hay movimientos registrados en ese mes.');
+  }
+  $('vFrase').innerHTML = f.join(' ');
+
+  /* ---- El medidor ---- */
+  pintarMedidor(r, normal);
+
+  /* ---- El mes como lo cuenta el banco ---- */
+  pintarResumenCuenta(r);
+  pintarFocos(r);
+  pintarTcLinea();
+  $('salMovs').textContent = `${r.cuantos + r.cuantosIngresos}`;
+
   pintarCats(r);
   pintarDatos(r, c);
   pintarComercios(r);
   pintarFijos();
+}
+
+/* El medidor. Una pista con lo que llevas y una muesca donde sueles
+   ir a estas alturas: si el relleno no llega a la muesca, va bien.
+   La escala se estira para que la muesca caiga siempre al 60%, y
+   así dos meses distintos se leen igual. */
+function pintarMedidor(r, normal){
+  const tope = normal !== null ? Math.max(normal / 0.6, r.total * 1.08) : Math.max(r.total, 1);
+  const pct = v => Math.max(0, Math.min(100, v / tope * 100));
+  $('medFill').style.width = pct(r.total).toFixed(1) + '%';
+  const tick = $('medTick');
+  if(normal === null){
+    tick.style.display = 'none';
+    $('medIzq').innerHTML = `llevas <b>${P.fmt(r.total)}</b>`;
+    $('medDer').textContent = 'sin meses anteriores con qué comparar';
+  }else{
+    tick.style.display = '';
+    tick.style.left = pct(normal).toFixed(1) + '%';
+    $('medIzq').innerHTML = `llevas <b>${P.fmt(r.total)}</b>`;
+    $('medDer').innerHTML = `lo normal <b>${P.fmt(normal)}</b>`;
+  }
+}
+
+/* El mes con las palabras del estado de cuenta. El banco separa el
+   dinero en cuatro cosas distintas y conviene no mezclarlas: un
+   pago a la tarjeta sale de la cuenta pero no es un gasto —el gasto
+   ya ocurrió cuando compró—, y una transferencia a un tercero
+   tampoco es consumo suyo. Mezclarlas es lo que hacía que nunca
+   cuadrara con el banco. */
+function pintarResumenCuenta(r){
+  const filas = [
+    ['Entró',  r.totalIngresos, `${r.cuantosIngresos} ${r.cuantosIngresos === 1 ? 'depósito' : 'depósitos'}`, 'var(--pago)'],
+    ['Gastado', r.total, 'compras y cajero', 'var(--senal)'],
+    ['Enviado', r.totalEnvios, 'transferencias a terceros', 'var(--texto-2)'],
+    ['Pagado a la tarjeta', r.totalPagos, 'no es gasto: ya lo era al comprar', 'var(--texto-2)'],
+  ].filter(x => x[1] > 0 || x[0] === 'Gastado');
+
+  const queda = r.totalIngresos > 0
+    ? `<div class="cfila cierre"><b>${r.queda >= 0 ? 'Te quedó' : 'Te faltó'}</b>
+         <span class="cif" style="color:${r.queda >= 0 ? 'var(--pago)' : 'var(--caro)'}">${P.fmt(Math.abs(r.queda))}</span></div>`
+    : '';
+  $('resumenCuenta').innerHTML = filas.map(([k, v, s, col]) =>
+    `<div class="cfila"><b>${k}<em>${s}</em></b><span class="cif" style="color:${col}">${P.fmt(v)}</span></div>`
+  ).join('') + queda;
+}
+
+/* Los tres rubros que de verdad mueven el mes, con una línea que
+   dice algo que no se ve en el número: si se concentra en los días
+   de oficina, o dónde fue lo más caro. */
+function pintarFocos(r){
+  const movs = P.movsDe(mesSel).filter(m => P.GASTADO.indexOf(m.tipo) >= 0);
+  const top = Object.entries(r.porCat).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  if(!top.length){
+    $('focos').innerHTML = '<div class="vacio">Nada gastado todavía.</div>';
+    return;
+  }
+  const mayor = top[0][1];
+  $('focos').innerHTML = top.map(([k, v]) => {
+    const cat = P.CATS[k] || {n: k, g: '•', c: 'var(--texto-2)'};
+    const dentro = movs.filter(m => m.cat === k);
+    const enOficina = dentro.filter(m => P.esDiaOficina(m.fecha)).reduce((a, m) => a + m.monto, 0);
+    const caro = dentro.slice().sort((a, b) => b.monto - a.monto)[0];
+    let nota;
+    if(v > 0 && enOficina / v >= 0.6) nota = `casi todo en días de oficina`;
+    else if(caro) nota = `${dentro.length} ${dentro.length === 1 ? 'vez' : 'veces'} · lo más caro, ${P.limpiarComercio(caro.comercio || '')} ${P.fmt(caro.monto)}`;
+    else nota = `${dentro.length} ${dentro.length === 1 ? 'vez' : 'veces'}`;
+    return `<button class="foco" data-cat="${k}">
+      <span class="ico">${cat.g || '•'}</span>
+      <span class="txt"><b>${cat.n}</b><span>${esc(nota)}</span></span>
+      <span class="mon cif">${P.fmt(v)}<em>${r.total > 0 ? (v / r.total * 100).toFixed(0) + '% del mes' : ''}</em></span>
+      <span class="regla"><i style="width:${(v / mayor * 100).toFixed(1)}%;background:${cat.c || 'var(--senal)'}"></i></span>
+    </button>`;
+  }).join('');
+}
+/* Tocar un rubro abre los movimientos ya filtrados por él. Se hace
+   escribiendo en el buscador, que ya sabe filtrar por categoría: un
+   filtro nuevo sería otro estado que mantener sincronizado. */
+$('focos').onclick = e => {
+  const b = e.target.closest('[data-cat]'); if(!b) return;
+  const cat = P.CATS[b.dataset.cat];
+  filtroTipo = 'todos';
+  $('buscar').value = cat ? cat.n : b.dataset.cat;
+  irA('movs'); vibrar(8);
+};
+
+/* La tarjeta en una línea, y por su ciclo: el estado de cuenta no
+   va del 1 al 30 sino de corte a corte, y lo que compró después del
+   último corte todavía no se le ha cobrado. */
+function pintarTcLinea(){
+  const t = P.estadoTarjeta();
+  const el = $('tcLinea');
+  if(!t){ el.classList.add('oculto'); return; }
+  el.classList.remove('oculto');
+  /* "mar 10 – jue 10" no dice nada: hacen falta los meses, porque
+     el ciclo cruza de uno a otro. */
+  const dm = f => { const [, m, d] = f.split('-'); return `${+d} ${P.nombreMesCorto(f.slice(0,7))}`; };
+  /* El ciclo va de corte a corte, que es como factura el banco: lo
+     comprado después del último corte aún no se le ha cobrado. */
+  const ciclo = t.fechaCorte && t.proxCorte ? `ciclo ${dm(t.fechaCorte)} – ${dm(t.proxCorte)}`
+              : t.proxCorte ? `corta el ${dm(t.proxCorte)}` : '';
+  const deuda = t.alCorriente ? 'estás al día'
+    : `paga ${P.fmt(t.aPagar)}${t.fechaPago ? ' antes del ' + dm(t.fechaPago) : ''}`;
+  const cuotas = (t.cuotas || []).filter(q => !q.listo).slice(0, 2).map(q => {
+    const pips = Array.from({length: Math.min(q.total, 12)},
+      (_, i) => `<i class="${i < q.pagadas ? 'lleno' : ''}"></i>`).join('');
+    return `<span class="cuota"><b>${esc(q.nombre)}</b><span class="pips">${pips}</span></span>`;
+  }).join('');
+  el.innerHTML =
+    `<span class="fila1"><b>${esc((P.D.cuentas.find(c => c.tipo === 'tarjeta') || {}).nombre || 'La tarjeta')}</b><span class="cif">${P.fmt(t.estimado)}</span></span>
+     <span class="fila2">${deuda}${ciclo ? ' · ' + ciclo : ''}</span>${cuotas}`;
+  $('salTc').textContent = P.fmt(t.estimado);
 }
 
 /* ---------- La línea de pulso ----------
@@ -307,55 +483,30 @@ const apoyo = (k, v, s, color) =>
     color ? `<span class="punto-col" style="background:${color}"></span>` : ''}${k}</div>` +
   `<div class="v cif">${v}</div><div class="s">${s || ''}</div></div>`;
 
-/* Su semana de un vistazo. Lunes y viernes son días de oficina y
-   cuestan más; con siete columnas eso se ve sin leer nada. */
-function pintarSemana(){
-  const LETRAS = ['L','M','M','J','V','S','D'];
-  const ORDEN  = [1, 2, 3, 4, 5, 6, 0];          // la semana arranca en lunes
-  const suma = [0,0,0,0,0,0,0];
-  P.movsDe(mesSel).forEach(m => {
-    if(P.GASTADO.indexOf(m.tipo) < 0) return;
-    suma[P.diaSemana(m.fecha)] += m.monto;
-  });
-  const tope = Math.max(...suma, 0);
-  $('ritmoSemana').innerHTML = ORDEN.map((d, i) => {
-    const alto = tope > 0 ? Math.max(1.5, suma[d] / tope * 86) : 1.5;
-    const of = P.D.cfg.diasOficina.indexOf(d) >= 0;
-    return `<div title="${LETRAS[i]} · ${P.fmt(suma[d])}">` +
-           `<i class="${of ? 'of' : ''}" style="height:${alto.toFixed(1)}%"></i>` +
-           `<b class="${of ? 'of' : ''}">${LETRAS[i]}</b></div>`;
-  }).join('');
-}
 
 function pintarDatos(r, c){
-  /* --- Carta 1: lo que llevas --- */
-  const g = [apoyo('Promedio por día', P.fmt(r.promedio),
-                   `${r.transcurridos} ${r.transcurridos === 1 ? 'día' : 'días'}`)];
-  g.push(r.esMesActual
-    ? apoyo('Va camino a', P.fmt(r.proyeccion), 'si sigues a este ritmo')
-    : apoyo('Movimientos', String(r.cuantos), 'en el mes'));
-  $('apGasto').innerHTML = g.join('');
-
-  /* --- Carta 3: oficina y descanso --- */
+  /* Todo esto vivía en tarjetas de la pantalla principal y la
+     llenaba de cifras que no hacían falta para decidir nada. Ahora
+     está detrás de "Mes contra mes": sigue completo, pero no le
+     estorba cuando solo quiere saber cómo va. */
   const pctOfi = r.total > 0 ? (r.trabajo / r.total * 100) : 0;
-  $('ritmoOficina').textContent = P.fmt(r.trabajo);
-  $('ritmoPie').textContent = r.total > 0
-    ? `${pctOfi.toFixed(0)}% de lo del mes se te fue en días de oficina`
-    : 'todavía no hay gastos este mes';
-  const bar = $('repartoBar').children;
-  bar[0].style.cssText = `width:${pctOfi.toFixed(1)}%;background:var(--trabajo)`;
-  bar[1].style.cssText = `width:${(100 - pctOfi).toFixed(1)}%;background:var(--senal)`;
-  $('repOfi').textContent = P.fmt(r.trabajo);
-  $('repDesc').textContent = P.fmt(r.personal);
-  pintarSemana();
-  $('apRitmo').innerHTML =
+  const det = [
+    apoyo('Promedio por día', P.fmt(r.promedio),
+          `${r.transcurridos} ${r.transcurridos === 1 ? 'día' : 'días'}`),
+    r.esMesActual
+      ? apoyo('Va camino a', P.fmt(r.proyeccion), 'si sigues a este ritmo')
+      : apoyo('Movimientos', String(r.cuantos), 'en el mes'),
     apoyo('Días que gastaste', `${r.diasConGasto} de ${r.transcurridos}`,
-          r.diasConGasto ? `${(r.diasConGasto / Math.max(r.transcurridos,1) * 100).toFixed(0)}% de los días` : '') +
+          r.diasConGasto ? `${(r.diasConGasto / Math.max(r.transcurridos,1) * 100).toFixed(0)}% de los días` : ''),
     apoyo('Día más caro',
           r.picoDia ? P.fechaLarga(`${mesSel}-${String(r.picoDia).padStart(2,'0')}`).split(' ').slice(0,2).join(' ') : '—',
-          r.picoDia ? P.fmt(r.picoMonto) : 'sin gastos');
+          r.picoDia ? P.fmt(r.picoMonto) : 'sin gastos'),
+    apoyo('De oficina', P.fmt(r.trabajo), r.total > 0 ? `${pctOfi.toFixed(0)}% del mes` : ''),
+    apoyo('De descanso', P.fmt(r.personal), r.total > 0 ? `${(100 - pctOfi).toFixed(0)}% del mes` : ''),
+  ];
+  $('mesDetalle').innerHTML = det.join('');
 
-  /* --- Carta 4: entró y salió --- */
+  /* --- Entró y salió --- */
   if(r.totalIngresos > 0){
     $('dineroRotulo').textContent = 'Entró este mes';
     $('dineroTotal').textContent = P.fmt(r.totalIngresos);
@@ -367,9 +518,6 @@ function pintarDatos(r, c){
     $('dineroTotal').textContent = P.fmt(r.total + r.totalEnvios + r.totalPagos);
     $('dineroPie').innerHTML = '<span>no hay entradas registradas en el mes</span>';
   }
-  /* Una barra con lo que entró y a dónde se fue. Los colores de los
-     tramos son los mismos puntitos que llevan los apoyos de abajo,
-     para no repetir la leyenda dos veces. */
   const CG = 'var(--senal)';
   const CE = 'color-mix(in srgb, var(--senal) 52%, var(--sup-2))';
   const CP = 'color-mix(in srgb, var(--senal) 26%, var(--sup-2))';
@@ -385,8 +533,10 @@ function pintarDatos(r, c){
     apoyo('Enviado', P.fmt(r.totalEnvios), 'transferencias a otros', CE) +
     apoyo('Pagos a la tarjeta', P.fmt(r.totalPagos), 'no cuentan como gasto', CP) +
     apoyo(r.queda >= 0 ? 'Te sobró' : 'Te faltó', P.fmt(Math.abs(r.queda)),
-          'entró menos lo que salió', r.queda >= 0 ? CS : 'var(--gasto)');
+          'entró menos lo que salió', r.queda >= 0 ? CS : 'var(--caro)');
 }
+
+
 
 
 
@@ -457,6 +607,7 @@ function movsFiltrados(){
 }
 
 function pintarMovs(){
+  pintarPulso(P.resumenMes(mesSel));
   const arr = movsFiltrados();
   const total = arr.filter(m => P.GASTADO.indexOf(m.tipo) >= 0).reduce((a, m) => a + m.monto, 0);
   $('movsTitulo').textContent = `${arr.length} ${arr.length === 1 ? 'movimiento' : 'movimientos'}`;
@@ -1377,27 +1528,27 @@ function irA(v){
 }
 function mostrarVista(v){
   vistaSel = v;
-  ['mes','gastos','movs','tarjeta','stats'].forEach(x => $('v-' + x).classList.toggle('on', x === v));
-  /* La tarjeta no se mira por meses: lleva su propio corte. Dejar
-     ahí la tira de meses invita a tocarla esperando que cambie
-     algo que no cambia. */
-  $('meses').classList.toggle('oculto', v === 'tarjeta');
-  [...document.querySelectorAll('.barra button')].forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  ['hoy','movs','tarjeta','stats'].forEach(x => $('v-' + x).classList.toggle('on', x === v));
   window.scrollTo({top:0, behavior:'instant'});
   pintarVista();
 }
-document.querySelector('.barra').onclick = e => {
+/* Las salidas de la pantalla principal y el "volver" de cada
+   detalle. No hay barra de pestañas: se entra y se sale. */
+document.querySelector('.salidas').onclick = e => {
   const b = e.target.closest('[data-v]'); if(!b) return;
   irA(b.dataset.v); vibrar(8);
 };
+document.addEventListener('click', e => {
+  if(e.target.closest('[data-volver]')){ deshacer() || mostrarVista('hoy'); vibrar(8); }
+});
 
 
 
 function pintarVista(){
-  /* pintarMes() llena el resumen, los gastos y el bloque de "entró
-     y salió" de Números: son el mismo cálculo del mes, repartido en
-     tres pestañas. Es barato, así que se repinta entero. */
-  if(vistaSel === 'mes' || vistaSel === 'gastos') pintarMes();
+  /* pintarMes() llena la pantalla principal y, de paso, las listas
+     de categorías y comercios que viven en "mes contra mes": es el
+     mismo cálculo del mes y es barato, así que se repinta entero. */
+  if(vistaSel === 'hoy') pintarMes();
   else if(vistaSel === 'movs'){ pintarFiltroCuenta(); pintarMovs(); }
   else if(vistaSel === 'tarjeta') pintarTarjeta();
   else if(vistaSel === 'stats'){ pintarMes(); pintarStats(); }

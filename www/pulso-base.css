@@ -19,52 +19,56 @@
    ========================================================== */
 
 :root{
-  /* Tinta violeta. Caudal era azul marino; la primera versión de
-     Pulso, carbón tibio con ámbar. Esto no debe recordar a
-     ninguno de los dos: cambia el fondo y cambia el acento. */
-  --fondo:#0B0A10;
-  --sup:#141221;
-  --sup-2:#1D1A2C;
-  --linea:rgba(176,168,255,.11);
-  --linea-2:rgba(176,168,255,.24);
+  /* Casi negro neutro. Ni el carbón tibio de la primera versión, ni
+     el violeta de la segunda, ni el azul marino de Caudal. */
+  --fondo:#101114;
+  --sup:#191B20;
+  --sup-2:#23262D;
+  --linea:rgba(255,255,255,.07);
+  --linea-2:rgba(255,255,255,.16);
 
-  --texto:#F1EFFA;
-  --texto-2:rgba(241,239,250,.63);
-  --texto-3:rgba(241,239,250,.38);
+  --texto:#F7F8FA;
+  --texto-2:rgba(247,248,250,.60);
+  --texto-3:rgba(247,248,250,.36);
 
-  /* Iris: el único acento de marca. Se usa poco —lo activo, lo
-     que se toca— para que signifique algo cuando aparece. */
-  --senal:#9A86FF;
-  --sobre-senal:#140C28;
+  /* El color no es de la marca: es el veredicto. La pantalla se pone
+     verde, ámbar o roja según cómo vaya el mes, y --señal apunta
+     siempre al estado de hoy. Así el color ES el dato: no hay que
+     leer nada para saber si va bien. */
+  --bien:#3FD98C;
+  --justo:#F5B13D;
+  --caro:#FF6257;
+  --senal:var(--bien);
+  --sobre-senal:#07130D;
 
-  /* Los otros tres no son marca, son significado: solo aparecen
-     cuando hay algo que decir. */
-  --gasto:#FF7B8A;    /* gastaste más que antes */
-  --pago:#5FD9B0;     /* entró, o gastaste menos */
-  --trabajo:#58E0E8;  /* día de oficina */
+  --trabajo:#6FB3FF;  /* los días de oficina, que son suyos */
 
-  --r-g:22px;   /* cartas */
-  --r-m:13px;   /* controles */
-  --r-p:9px;    /* marcas */
+  --r-g:20px;
+  --r-m:12px;
+  --r-p:8px;
   --r-pill:999px;
 
   --salto:cubic-bezier(.22,1,.36,1);
-  --lado:18px;                       /* margen lateral único */
+  --lado:22px;
   --tope:env(safe-area-inset-top,0px);
   --piso:env(safe-area-inset-bottom,0px);
 }
+/* El estado del mes tiñe todo lo que depende de él. */
+body[data-va="justo"]{--senal:var(--justo);--sobre-senal:#1A1104}
+body[data-va="caro"] {--senal:var(--caro); --sobre-senal:#1C0906}
+body[data-va="nada"] {--senal:#8A93A6;      --sobre-senal:#0C0E12}
 
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:var(--fondo)}
 body{
   background:var(--fondo);
   color:var(--texto);
-  font-family:'DM Sans',Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-family:'Instrument Sans',system-ui,-apple-system,"Segoe UI",sans-serif;
   font-size:15px;
   line-height:1.45;
   -webkit-font-smoothing:antialiased;
   overscroll-behavior-y:none;
-  padding-bottom:calc(152px + var(--piso)); /* nav + el botón + que no tape la última fila */
+  padding-bottom:calc(96px + var(--piso)); /* solo para el botón de agregar: ya no hay barra */
 }
 button,input,select,textarea{font:inherit;color:inherit;background:none;border:0}
 button{cursor:pointer}
@@ -74,7 +78,7 @@ a{color:var(--senal)}
 /* Toda cifra de dinero vive aquí. Space Grotesk tiene cifras de
    ancho fijo y un cero cortado que no se confunde con la O. */
 .cif{
-  font-family:'Space Grotesk','DM Sans',Manrope,system-ui,sans-serif;
+  font-family:'Instrument Sans',system-ui,sans-serif;
   font-variant-numeric:tabular-nums;
   font-feature-settings:"tnum" 1;
   letter-spacing:-.02em;
@@ -93,7 +97,7 @@ a{color:var(--senal)}
 }
 .cab-fila{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .cab-fila h1{
-  font-family:'Space Grotesk','DM Sans',system-ui,sans-serif;
+  font-family:'Bricolage Grotesque','Instrument Sans',system-ui,sans-serif;
   font-size:19px;font-weight:600;letter-spacing:-.03em;flex:1;
 }
 .cab-fila h1 small{display:block;font-size:11.5px;font-weight:400;color:var(--texto-3);
@@ -262,7 +266,7 @@ a{color:var(--senal)}
   margin:26px 0 11px;
 }
 .titulo h2{
-  font-family:'Space Grotesk','DM Sans',system-ui,sans-serif;
+  font-family:'Bricolage Grotesque','Instrument Sans',system-ui,sans-serif;
   font-size:13.5px;font-weight:600;letter-spacing:-.015em;flex:1;
 }
 .titulo .acc{font-size:12px;color:var(--senal);font-weight:500}
@@ -317,7 +321,7 @@ a{color:var(--senal)}
 .datos > .dato:nth-child(even){padding-left:15px}
 .dato .k{font-size:11px;color:var(--texto-2);font-weight:500}
 .dato .v{font-size:19px;font-weight:600;margin-top:3px;letter-spacing:-.03em;
-  font-family:'Space Grotesk','DM Sans',system-ui,sans-serif}
+  font-family:'Bricolage Grotesque','Instrument Sans',system-ui,sans-serif}
 .dato .s{font-size:10.5px;color:var(--texto-3);margin-top:2px}
 
 /* ---------- Movimientos ---------- */
@@ -389,7 +393,7 @@ a{color:var(--senal)}
    es que el banco avise y él solo confirme; escribir uno entero
    es la excepción, no el camino principal. */
 .mas{
-  position:fixed;right:var(--lado);bottom:calc(92px + var(--piso));z-index:41;
+  position:fixed;right:var(--lado);bottom:calc(22px + var(--piso));z-index:41;
   width:50px;height:50px;border-radius:50%;
   background:var(--senal);color:var(--sobre-senal);
   font-size:26px;font-weight:400;line-height:1;
@@ -420,7 +424,7 @@ a{color:var(--senal)}
   margin:4px auto 15px;
 }
 .hoja h3{
-  font-family:'Space Grotesk','DM Sans',system-ui,sans-serif;
+  font-family:'Bricolage Grotesque','Instrument Sans',system-ui,sans-serif;
   font-size:17px;font-weight:600;letter-spacing:-.025em;margin-bottom:3px;
 }
 .hoja .sub{font-size:12.5px;color:var(--texto-3);margin-bottom:17px}
@@ -463,7 +467,7 @@ label.boton{cursor:pointer}
 
 /* ---------- Aviso flotante ---------- */
 .aviso{
-  position:fixed;left:50%;bottom:calc(96px + var(--piso));transform:translate(-50%,14px);
+  position:fixed;left:50%;bottom:calc(88px + var(--piso));transform:translate(-50%,14px);
   z-index:70;max-width:calc(100vw - 32px);
   padding:12px 17px;border-radius:var(--r-m);
   background:var(--sup-2);border:1px solid var(--linea-2);
@@ -477,3 +481,182 @@ label.boton{cursor:pointer}
   *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important}
   .deck{scroll-behavior:auto}
 }
+
+/* ==========================================================
+   LA PANTALLA ÚNICA
+   Tres versiones seguidas tuvieron el mismo esqueleto: saludo
+   arriba, tira de meses, filas con montos y barra de pestañas
+   abajo. Cambiaba la pintura, no la estructura, y por eso las
+   tres le parecieron la misma app.
+
+   Esta no tiene nada de eso. Abre con una palabra —bien, justo,
+   caro— del tamaño de un titular, y una frase que dice qué está
+   pasando. El detalle existe, pero detrás de un toque: lo que no
+   se necesita para decidir no compite por la mirada.
+   ========================================================== */
+
+/* El mes, arriba, sin pastillas: dos flechas y el nombre. */
+.mesnav{
+  display:flex;align-items:center;gap:4px;
+  padding:calc(var(--tope) + 18px) var(--lado) 0;
+}
+.mesnav h1{
+  flex:1;text-align:center;
+  font-family:'Bricolage Grotesque','Instrument Sans',system-ui,sans-serif;
+  font-size:14px;font-weight:600;letter-spacing:.02em;color:var(--texto-2);
+}
+.flecha{
+  width:40px;height:40px;border-radius:50%;flex:none;
+  display:grid;place-items:center;font-size:21px;color:var(--texto-3);
+  transition:color .18s,background .18s;
+}
+.flecha:active{background:var(--sup);color:var(--texto)}
+.flecha[disabled]{opacity:.25;pointer-events:none}
+
+/* El veredicto. Es lo primero y lo más grande de la pantalla:
+   la respuesta antes que los datos. */
+.veredicto{padding:30px var(--lado) 0}
+.veredicto .eti{
+  display:block;font-size:15px;color:var(--texto-2);font-weight:500;
+  margin-bottom:-4px;
+}
+.veredicto .palabra{
+  display:block;
+  font-family:'Bricolage Grotesque','Instrument Sans',system-ui,sans-serif;
+  font-size:clamp(58px,19vw,86px);line-height:.92;font-weight:800;
+  letter-spacing:-.045em;color:var(--senal);
+  transition:color .4s;
+}
+.veredicto .frase{
+  margin-top:16px;font-size:16.5px;line-height:1.5;color:var(--texto);
+  max-width:34ch;font-weight:400;
+}
+.veredicto .frase b{font-weight:700}
+.veredicto .frase .q{font-variant-numeric:tabular-nums;font-weight:700}
+
+/* El medidor: dónde vas contra dónde sueles ir a estas alturas.
+   Una sola pista, sin ejes ni números flotando. */
+.medidor{padding:34px var(--lado) 0}
+.pista{
+  position:relative;height:14px;border-radius:7px;background:var(--sup);
+  overflow:visible;
+}
+.pista > i{
+  display:block;height:100%;border-radius:7px;background:var(--senal);
+  transition:width .7s var(--salto),background .4s;
+}
+/* La marca de "lo normal". Es una muesca, no otra barra: compite
+   menos y se entiende sola. */
+.pista > u{
+  position:absolute;top:-6px;bottom:-6px;width:2px;border-radius:1px;
+  background:var(--texto);opacity:.85;transition:left .7s var(--salto);
+}
+.pista > u::after{
+  content:attr(data-eti);
+  position:absolute;top:-19px;left:50%;transform:translateX(-50%);
+  font-size:10px;color:var(--texto-3);white-space:nowrap;
+}
+.medpie{
+  display:flex;justify-content:space-between;gap:12px;
+  margin-top:13px;font-size:12.5px;color:var(--texto-2);
+}
+.medpie b{color:var(--texto);font-weight:700;font-variant-numeric:tabular-nums}
+
+/* Los tres focos: lo que de verdad mueve el mes. */
+.rotulo{
+  padding:38px var(--lado) 0;
+  font-size:11px;font-weight:700;letter-spacing:.09em;color:var(--texto-3);
+}
+.focos{padding:12px var(--lado) 0}
+.foco{
+  display:grid;grid-template-columns:auto 1fr auto;align-items:center;
+  gap:14px;width:100%;text-align:left;
+  padding:15px 0;border-bottom:1px solid var(--linea);
+}
+.focos .foco:last-of-type{border-bottom:0}
+.foco .ico{font-size:21px;width:26px;text-align:center;flex:none}
+.foco .txt{min-width:0}
+.foco .txt b{
+  display:block;font-size:16.5px;font-weight:600;letter-spacing:-.01em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.foco .txt span{
+  display:block;font-size:12.5px;color:var(--texto-3);margin-top:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.foco .mon{
+  text-align:right;font-size:16.5px;font-weight:700;flex:none;
+  font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+}
+.foco .mon em{
+  display:block;font-style:normal;font-size:11px;color:var(--texto-3);
+  font-weight:500;margin-top:1px;
+}
+/* Una regla bajo cada foco con su peso en el mes. Más honesta que
+   un porcentaje suelto: se comparan entre sí de un vistazo. */
+.foco .regla{
+  grid-column:2 / -1;height:3px;border-radius:2px;background:var(--sup-2);
+  margin-top:9px;overflow:hidden;display:block;
+}
+.foco .regla i{display:block;height:100%;border-radius:2px;transition:width .7s var(--salto)}
+
+/* La tarjeta, en una línea. */
+.tcLinea{
+  margin:30px var(--lado) 0;padding:17px 18px;
+  background:var(--sup);border-radius:var(--r-g);
+  width:calc(100% - var(--lado) * 2);text-align:left;display:block;
+}
+.tcLinea .fila1{display:flex;align-items:baseline;gap:10px}
+.tcLinea .fila1 b{flex:1;font-size:14px;font-weight:600}
+.tcLinea .fila1 span{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.tcLinea .fila2{font-size:12.5px;color:var(--texto-3);margin-top:4px}
+.tcLinea .cuota{display:flex;align-items:center;gap:9px;margin-top:11px;font-size:12px;color:var(--texto-2)}
+.tcLinea .cuota b{flex:1;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Las salidas al detalle. Texto, no iconos: se lee lo que hay
+   detrás en vez de adivinarlo por un dibujo. */
+.salidas{margin:34px 0 0;padding:0 var(--lado)}
+.salidas button{
+  display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+  padding:17px 0;border-top:1px solid var(--linea);
+  font-size:16px;font-weight:500;
+}
+.salidas button:last-child{border-bottom:1px solid var(--linea)}
+.salidas button em{
+  font-style:normal;font-size:13px;color:var(--texto-3);margin-left:auto;
+  font-variant-numeric:tabular-nums;
+}
+.salidas button::after{content:'›';font-size:21px;color:var(--texto-3);line-height:1}
+
+/* Volver, en las pantallas de detalle. */
+.volver{
+  display:flex;align-items:center;gap:9px;
+  padding:calc(var(--tope) + 16px) var(--lado) 4px;
+  font-size:15px;font-weight:600;color:var(--texto-2);
+}
+.volver::before{content:'‹';font-size:24px;line-height:1;margin-top:-3px}
+
+/* El mes como lo cuenta el estado de cuenta: cuatro cosas que el
+   banco separa y que no hay que mezclar. */
+.cuenta{padding:12px var(--lado) 0}
+.cfila{
+  display:flex;align-items:baseline;gap:14px;
+  padding:13px 0;border-bottom:1px solid var(--linea);
+}
+.cfila b{flex:1;font-size:15px;font-weight:500;min-width:0}
+.cfila b em{
+  display:block;font-style:normal;font-size:11.5px;color:var(--texto-3);
+  font-weight:400;margin-top:2px;
+}
+.cfila > span{
+  font-size:16px;font-weight:700;flex:none;
+  font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+}
+.cfila.cierre{border-bottom:0;border-top:1px solid var(--linea-2);margin-top:2px}
+.cfila.cierre b{font-weight:700}
+.cfila.cierre > span{font-size:19px}
+
+/* Dentro de la línea de la tarjeta los puntitos necesitan ancho
+   propio: en un contenedor flex sin él se colapsan a cero. */
+.tcLinea .cuota .pips{flex:0 0 96px;margin-top:0}
+.tcLinea .cuota .pips i{height:4px;max-width:none}

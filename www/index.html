@@ -12,75 +12,72 @@
 </head>
 <body>
 
-<header class="cab">
-  <div class="cab-fila">
-    <h1 id="saludo">Pulso<small id="subSaludo">cargando…</small></h1>
-    <button class="redondo" id="btnPend" aria-label="Lo que entró solo">🔔<span class="punto oculto" id="pendPunto">0</span></button>
-    <button class="redondo" id="btnAjustes" aria-label="Ajustes">⚙️</button>
+<!-- ================== LA PANTALLA ==================
+     Una sola, y el detalle detrás de un toque. Está armada con el
+     vocabulario de sus estados de cuenta —entró, gastado, enviado,
+     pago a la tarjeta— porque es el único modelo del dinero que él
+     ya tiene en la cabeza, y el que manda de verdad: lo que diga el
+     banco es lo que pasó. -->
+<section class="vista on" id="v-hoy">
+
+  <div class="mesnav">
+    <button class="flecha" id="mesAtras" aria-label="Mes anterior">‹</button>
+    <h1 id="mesNombre">—</h1>
+    <button class="flecha" id="mesAdelante" aria-label="Mes siguiente">›</button>
+    <button class="flecha" id="btnPend" aria-label="Lo que entró solo">🔔<span class="punto oculto" id="pendPunto">0</span></button>
+    <button class="flecha" id="btnAjustes" aria-label="Ajustes">⚙️</button>
   </div>
-  <div class="meses" id="meses"></div>
-</header>
 
-<!-- =================== RESUMEN ===================
-     Sin baraja ni deslizamientos: cada bloque del mes vive en su
-     propia pestaña de abajo, y se llega a todo con un toque. -->
-<section class="vista on" id="v-mes">
+  <!-- La respuesta antes que los datos. -->
+  <div class="veredicto">
+    <span class="eti" id="vEti">Vas</span>
+    <strong class="palabra" id="vPalabra">—</strong>
+    <p class="frase" id="vFrase"></p>
+  </div>
 
-  <article class="carta" id="c-gasto">
-    <h2 id="mesRotulo">Llevas gastado</h2>
-    <span class="grande cif" id="mesTotal">Q 0.00</span>
-    <div class="bajo" id="mesPie"></div>
+  <!-- Dónde vas contra dónde sueles ir a estas alturas del mes. -->
+  <div class="medidor">
+    <div class="pista"><i id="medFill"></i><u id="medTick" data-eti="lo normal"></u></div>
+    <div class="medpie"><span id="medIzq"></span><span id="medDer"></span></div>
+  </div>
 
-    <div class="pulso">
-      <svg id="pulsoSvg" viewBox="0 0 320 92" preserveAspectRatio="none" aria-label="Gasto por día"></svg>
-      <div class="pulso-pie"><span id="pulsoIni"></span><span id="pulsoFin"></span></div>
-      <div class="pulso-leyenda">
-        <span><i style="background:var(--senal)"></i>gasto del día</span>
-        <span><i style="background:var(--trabajo);opacity:.6"></i>oficina</span>
-      </div>
-      <div class="pulso-sel" id="pulsoSel"></div>
-    </div>
+  <!-- El mes tal como lo cuenta el estado de cuenta. -->
+  <div class="rotulo">EL MES EN TU CUENTA</div>
+  <div class="cuenta" id="resumenCuenta"></div>
 
-    <div class="apoyos" id="apGasto"></div>
-  </article>
+  <div class="rotulo">EN QUÉ SE TE VA</div>
+  <div class="focos" id="focos"></div>
 
-  <article class="carta" id="c-ritmo">
-    <h2>De oficina y de descanso</h2>
-    <span class="grande cif" id="ritmoOficina">Q 0.00</span>
-    <div class="bajo"><span id="ritmoPie">se te va yendo en días de trabajo</span></div>
-    <div class="reparto" id="repartoBar"><i></i><i></i></div>
-    <div class="reparto-pie">
-      <span><i style="background:var(--trabajo)"></i>oficina <b id="repOfi">—</b></span>
-      <span><i style="background:var(--senal)"></i>descanso <b id="repDesc">—</b></span>
-    </div>
-    <!-- Su semana: lunes y viernes son los días de oficina, y se
-         ven solos en cuanto el mes tiene movimientos. -->
-    <div class="semana" id="ritmoSemana"></div>
-    <div class="apoyos" id="apRitmo"></div>
-  </article>
+  <!-- La tarjeta va por su ciclo de corte, no por mes natural. -->
+  <button class="tcLinea" id="tcLinea"></button>
+
+  <nav class="salidas">
+    <button data-v="movs">Todos los movimientos <em id="salMovs"></em></button>
+    <button data-v="tarjeta">La tarjeta <em id="salTc"></em></button>
+    <button data-v="stats">Mes contra mes <em></em></button>
+  </nav>
 
   <div id="fijosBloque"></div>
 </section>
 
-<!-- ==================== GASTOS ====================
-     En qué se te va y dónde. Su propia pestaña porque es lo que
-     más mira y antes estaba enterrado a media pantalla. -->
-<section class="vista" id="v-gastos">
-  <article class="carta" id="c-rubros">
-    <h2>En qué se te va<button class="acc" id="verTodasCats"
-        style="float:right;font-size:12px;color:var(--senal);font-weight:500">ver todo</button></h2>
-    <div class="cats" id="catsLista"></div>
-  </article>
-
-  <article class="carta" id="c-comercios">
-    <h2>Dónde más gastas</h2>
-    <div class="cats" id="comerciosLista"></div>
-  </article>
-</section>
-
 <!-- ================= MOVIMIENTOS ================= -->
 <section class="vista" id="v-movs">
-  <div class="campo" style="margin:4px 0 12px">
+  <button class="volver" data-volver>Movimientos</button>
+
+  <!-- El mes día por día. Vive aquí, entre los movimientos, porque
+       es donde se toca un día: para verlo, y para decirle que ese
+       miércoles sí subió a la oficina. -->
+  <div class="pulso">
+    <svg id="pulsoSvg" viewBox="0 0 320 92" preserveAspectRatio="none" aria-label="Gasto por día"></svg>
+    <div class="pulso-pie"><span id="pulsoIni"></span><span id="pulsoFin"></span></div>
+    <div class="pulso-leyenda">
+      <span><i style="background:var(--senal)"></i>gasto del día</span>
+      <span><i style="background:var(--trabajo);opacity:.6"></i>oficina</span>
+    </div>
+    <div class="pulso-sel" id="pulsoSel"></div>
+  </div>
+
+  <div class="campo" style="margin:14px 0 12px">
     <input id="buscar" type="search" placeholder="Buscar comercio o categoría…" autocomplete="off">
   </div>
   <div class="opciones filtros" id="filtroTipo" style="margin-bottom:9px">
@@ -97,6 +94,7 @@
 
 <!-- =================== TARJETA =================== -->
 <section class="vista" id="v-tarjeta">
+  <button class="volver" data-volver>La tarjeta</button>
   <div class="cabeza">
     <div class="rotulo">Debes en la tarjeta</div>
     <div class="monto cif" id="tcDeuda">Q 0.00</div>
@@ -115,6 +113,7 @@
 <!-- ==================== NÚMEROS ===================
      Lo que entró y a dónde se fue, y detrás la historia completa. -->
 <section class="vista" id="v-stats">
+  <button class="volver" data-volver>Mes contra mes</button>
   <article class="carta" id="c-dinero">
     <h2 id="dineroRotulo">Entró este mes</h2>
     <span class="grande cif" id="dineroTotal">Q 0.00</span>
@@ -123,6 +122,14 @@
     <div class="flujo" id="flujoBar"></div>
     <div class="apoyos" id="apDinero"></div>
   </article>
+
+  <div class="titulo"><h2>Este mes, a detalle</h2></div>
+  <div class="datos" id="mesDetalle"></div>
+
+  <div class="titulo"><h2>Todas las categorías del mes</h2><button class="acc" id="verTodasCats">ver todo</button></div>
+  <div class="cats" id="catsLista"></div>
+  <div class="titulo"><h2>Dónde más gastas</h2></div>
+  <div class="cats" id="comerciosLista"></div>
 
   <div class="titulo" style="margin-top:8px"><h2>Mes contra mes</h2></div>
   <div id="statMeses"></div>
@@ -139,13 +146,7 @@
 <!-- =================== BARRA ===================== -->
 <button class="mas" id="btnMas" aria-label="Agregar movimiento">+</button>
 
-<nav class="barra">
-  <button class="on" data-v="mes"><svg class="g" viewBox="0 0 22 22"><path d="M2 15l4-5 3 3 4-7 3 4 4-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>Resumen</button>
-  <button data-v="gastos"><svg class="g" viewBox="0 0 22 22"><path d="M4 18V12M9.6 18V7M15.2 18v-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="19.2" cy="5" r="1.6" fill="currentColor"/></svg>Gastos</button>
-  <button data-v="movs"><svg class="g" viewBox="0 0 22 22"><path d="M3 6h16M3 11h16M3 16h10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>Movs</button>
-  <button data-v="tarjeta"><svg class="g" viewBox="0 0 22 22"><rect x="2.5" y="5" width="17" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 9.5h17" stroke="currentColor" stroke-width="1.8"/></svg>Tarjeta</button>
-  <button data-v="stats"><svg class="g" viewBox="0 0 22 22"><path d="M11 3v8l5.5 3.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="11" cy="11" r="8.2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>Números</button>
-</nav>
+
 
 <!-- =================== HOJAS ===================== -->
 <div class="velo" id="velo"></div>
