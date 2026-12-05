@@ -1101,6 +1101,16 @@ $('btnAjustes').onclick = () => {
       ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'].map((d, i) =>
         `<button class="opcion${P.D.cfg.diasOficina.indexOf(i) >= 0 ? ' on' : ''}" data-d="${i}">${d}</button>`).join('')}</div>
 
+    <div class="titulo"><h2>Últimos 4 dígitos de cada cuenta</h2></div>
+    <div class="sub" style="margin-bottom:10px">Los avisos del banco y de Google Wallet traen los últimos cuatro dígitos. Con esto cada cobro cae en la cuenta correcta sin adivinar.</div>
+    <div id="ajDigitos">${P.D.cuentas.map(c => `
+      <div class="campo" style="display:flex;align-items:center;gap:12px;margin-bottom:9px">
+        <label style="flex:1;margin:0">${esc(c.nombre)}<em style="display:block;font-style:normal;font-size:10.5px;color:var(--texto-3)">${c.tipo === 'tarjeta' ? 'tarjeta de crédito' : 'cuenta de banco'}</em></label>
+        <input inputmode="numeric" maxlength="4" placeholder="----" value="${esc(c.ult || '')}"
+               data-c="${c.id}" class="cif"
+               style="width:104px;text-align:center;letter-spacing:.06em;font-size:18px">
+      </div>`).join('')}</div>
+
     <div class="titulo"><h2>Recordatorios de pago</h2></div>
     <button class="boton fantasma" id="ajFijos">Gestionar recordatorios (${(P.D.fijos || []).length})</button>
 
@@ -1108,6 +1118,10 @@ $('btnAjustes').onclick = () => {
     <button class="boton fantasma" id="ajImportarEdc" style="margin-bottom:9px">Cargar un estado de cuenta</button>
     ${hayCaudal ? `<button class="boton fantasma" id="ajImportar">Importar de Caudal otra vez</button>` : ''}
     <button class="boton fantasma" id="ajExportar" style="margin-top:9px">Guardar una copia</button>
+
+    <div class="titulo"><h2>Lectura de avisos</h2></div>
+    <div class="sub" id="ajLector">Consultando…</div>
+    <div id="ajDiag"></div>
 
     <div class="titulo"><h2>Revisión</h2></div>
     <div class="sub">${fallos.length
@@ -1134,8 +1148,92 @@ $('btnAjustes').onclick = () => {
     cerrar(); pintarTodo();
   };
   $('ajExportar').onclick = exportar;
+
+  /* Los últimos cuatro dígitos. Se guardan al salir del campo. */
+  $('ajDigitos').addEventListener('change', e => {
+    const i = e.target.closest('[data-c]'); if(!i) return;
+    const c = P.D.cuentas.find(x => x.id === i.dataset.c); if(!c) return;
+    const v = (i.value || '').replace(/\D/g, '').slice(-4);
+    i.value = v; c.ult = v;
+    P.guardarYa(); vibrar(8);
+    decir(v ? `${c.nombre} termina en ${v}` : `${c.nombre} ya no tiene dígitos`, 2200);
+  });
+
+  pintarDiagnostico();
   abrir('hAjustes');
 };
+
+/* ---------- Por qué un aviso no se registró ----------
+   El teléfono ya anota qué leyó de cada notificación y qué hizo con
+   ella, pero eso vivía solo en el almacén del plugin y no se veía en
+   ninguna parte. Cuando un cobro no entra, sin esto no hay forma de
+   saber si fue el permiso, el texto o la cuenta: solo queda probar a
+   ciegas. */
+async function pintarDiagnostico(){
+  const el = $('ajLector'), caja = $('ajDiag');
+  if(!el) return;
+  const N = nativo();
+  if(!N || !N.diagnostico){
+    el.textContent = 'La lectura de avisos solo funciona en el teléfono.';
+    return;
+  }
+  let r = null;
+  try{ r = await N.diagnostico(); }catch(e){ r = null; }
+  const acceso = !!(r && r.acceso);
+  el.innerHTML = acceso
+    ? 'Permiso concedido. Esto es lo último que leyó el teléfono:'
+    : '<span style="color:var(--gasto)">Sin permiso para leer notificaciones.</span> '
+      + 'Nada se va a capturar hasta que lo concedas.';
+
+  const filas = (r && r.registro) || [];
+  const apps  = (r && r.apps) || [];
+  const enCola = ((r && r.cola) || []).length;
+
+  /* Las apps que el teléfono ha visto. Si la billetera aparece como
+     "no vigilada", ese es el problema entero y se arregla con un
+     toque: los nombres de paquete de las billeteras cambian, y en un
+     Samsung el pago puede salir por Samsung Wallet y no por Google. */
+  const listaApps = !apps.length ? '' :
+    `<div class="titulo" style="margin-top:16px"><h2 style="font-size:12.5px">Apps que han avisado</h2></div>
+     <div class="opciones" id="ajApps">${apps.map(a =>
+       `<button class="opcion${a.permitida ? ' on' : ''}" data-p="${esc(a.paquete)}"
+         >${esc(a.etiqueta || a.paquete)}${a.capturados ? ' ·' + a.capturados : ''}</button>`).join('')}</div>
+     <div class="sub" style="margin-top:7px">Encendida = se le leen los cobros. Toca para cambiar.</div>`;
+
+  caja.innerHTML =
+    (acceso ? '' : `<button class="boton" id="ajPermiso" style="margin-top:10px">Dar el permiso</button>`) +
+    (enCola ? `<div class="sub" style="margin-top:8px;color:var(--senal)">${enCola} aviso(s) esperando en la cola del teléfono.</div>` : '') +
+    (!filas.length
+      ? `<div class="sub" style="margin-top:10px">No ha llegado ningún aviso todavía. Haz una compra con la billetera y vuelve aquí.</div>`
+      : `<div class="cats" style="margin-top:8px">${filas.slice().reverse().map(f => {
+          const ok = /^capturado/.test(f.resultado || '');
+          return `<div class="cat-fila sinico">
+            <span class="cat-cuerpo">
+              <span class="n"><b>${esc((f.texto || '').slice(0, 90))}</b></span>
+              <span class="n" style="margin-top:3px"><em style="color:${ok ? 'var(--pago)' : 'var(--gasto)'}">${esc(f.resultado || '')}</em></span>
+            </span>
+            <span class="cat-monto"><em>${f.cuando ? P.fechaLarga(new Date(f.cuando).toISOString().slice(0,10)).split(' ').slice(0,2).join(' ') : ''}</em></span>
+          </div>`;
+        }).join('')}</div>
+        <button class="boton fantasma" id="ajLimpiarDiag" style="margin-top:10px">Borrar este rastro</button>`)
+    + listaApps;
+
+  const ap = $('ajApps');
+  if(ap) ap.onclick = async e => {
+    const b = e.target.closest('[data-p]'); if(!b) return;
+    const permitir = !b.classList.contains('on');
+    try{ await N.permitirApp({paquete: b.dataset.p, permitir}); }catch(err){}
+    b.classList.toggle('on', permitir); vibrar(8);
+    decir(permitir ? 'Se le van a leer los cobros' : 'Ya no se le leen los cobros', 2200);
+  };
+  const bp = $('ajPermiso');
+  if(bp) bp.onclick = () => { try{ N.abrirAjustesAcceso(); }catch(e){} };
+  const bl = $('ajLimpiarDiag');
+  if(bl) bl.onclick = async () => {
+    try{ await N.limpiarDiagnostico(); }catch(e){}
+    pintarDiagnostico();
+  };
+}
 
 async function exportar(){
   const txt = JSON.stringify(P.D, null, 1);
@@ -1234,15 +1332,31 @@ async function recogerPendientes(silencioso){
    cuenta de la lista, que es una cuenta de banco. */
 function cuentaDeAviso(x){
   const tarjetas = P.D.cuentas.filter(c => c.tipo === 'tarjeta');
+  const bancos   = P.D.cuentas.filter(c => c.tipo === 'banco');
+
+  /* 1. Los últimos cuatro dígitos mandan sobre todo lo demás. */
   if(x.tarjeta){
     const porDigitos = P.D.cuentas.find(c => c.ult && c.ult === String(x.tarjeta));
     if(porDigitos) return porDigitos.id;
-    if(tarjetas.length === 1) return tarjetas[0].id;
   }
-  /* "Pago recibido" en la tarjeta también es de la tarjeta. */
+
+  /* 2. Si el aviso dice de qué tarjeta salió, se respeta. Google Wallet
+     lo dice: "GTQ10.00 con DEBITO ••3377". Un pago con débito sale de
+     la cuenta del banco, nunca de la tarjeta de crédito. Antes, como
+     solo hay una tarjeta registrada, TODO lo pagado con la billetera
+     caía en la Visa: el mes salía bien pero la tarjeta mentía. */
+  if(x.clase === 'debito' && bancos.length) return bancos[0].id;
+  if(x.clase === 'credito' && tarjetas.length === 1) return tarjetas[0].id;
+
+  /* 3. "Pago recibido" solo lo manda la tarjeta. */
   if(x.tipo === 'pago' && tarjetas.length === 1) return tarjetas[0].id;
+
+  /* 4. Sin pistas: a la cuenta del banco, que es de donde sale la
+     mayoría del gasto diario. Equivocarse hacia el banco solo
+     desordena una fila; hacia la tarjeta ensucia además la deuda,
+     el disponible y las cuotas. */
   if(x.cuentaId && P.D.cuentas.some(c => c.id === x.cuentaId)) return x.cuentaId;
-  return P.D.cuentas[0].id;
+  return (bancos[0] || P.D.cuentas[0]).id;
 }
 
 /* Avisarle al teléfono qué cobros ya se resolvieron, para que los

@@ -59,6 +59,16 @@ public class Analizador {
           + "(?:tarjeta|cuenta|debito|débito|credito|crédito|visa|mastercard)\\b.*$",
             Pattern.CASE_INSENSITIVE);
 
+    /* De qué tarjeta salió el dinero. Google Wallet lo dice con todas
+       las letras —"GTQ10.00 con DEBITO ••3377"— y hace falta saberlo:
+       un pago con débito sale de la cuenta del banco, no de la tarjeta
+       de crédito, y sin esto todo lo pagado con la billetera se
+       cargaba a la Visa. */
+    private static final Pattern CLASE_DEBITO = Pattern.compile(
+            "\\bd[ée]bito\\b|\\bdebit\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CLASE_CREDITO = Pattern.compile(
+            "\\bcr[ée]dito\\b|\\bcredit\\b|\\bcuotas\\s+promerica\\b", Pattern.CASE_INSENSITIVE);
+
     private static final Pattern AUTORIZACION = Pattern.compile(
             "Aut\\.?\\s*([0-9]{4,12})", Pattern.CASE_INSENSITIVE);
 
@@ -133,6 +143,13 @@ public class Analizador {
             m = TARJETA.matcher(t);
             String tarjeta = m.find() ? m.group(1) : "";
             r.put("tarjeta", tarjeta);
+
+            /* Débito o crédito. Si el aviso no lo dice, se deja vacío y
+               que decida la app: inventarlo aquí sería peor. */
+            String clase = "";
+            if (CLASE_DEBITO.matcher(t).find()) clase = "debito";
+            else if (CLASE_CREDITO.matcher(t).find()) clase = "credito";
+            r.put("clase", clase);
 
             /* ---- Comercio ---- */
             String comercio = "";

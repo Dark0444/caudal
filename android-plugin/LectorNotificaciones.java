@@ -35,6 +35,9 @@ public class LectorNotificaciones extends NotificationListenerService {
             "gt.com.promerica",
             "com.google.android.apps.walletnfcrel",   // Google Wallet
             "com.google.android.apps.nbu.paisa.user", // Google Pay
+            "com.google.android.gms",                 // avisos de pago de Play Services
+            "com.samsung.android.spay",               // Samsung Wallet / Samsung Pay
+            "com.samsung.android.spayfw",
             "com.bi.bienlinea",                       // Banco Industrial
             "com.bancoindustrial.bienlinea"
     };

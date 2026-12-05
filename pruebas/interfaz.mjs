@@ -593,6 +593,48 @@ await seccion('12. LAS CINCO PESTAÑAS DE ABAJO', async () => {
   await p.cerrarCtx();
 });
 
+/* ---------- 12b. A qué cuenta va cada cobro capturado ----------
+   Paga con Google Wallet usando la tarjeta de DÉBITO (••3377), que
+   sale de la cuenta del banco. Como solo tiene una tarjeta de
+   crédito registrada, la app daba por hecho que cualquier cobro con
+   dígitos desconocidos era de ella: todo lo pagado con la billetera
+   se cargaba a la Visa. El mes salía bien, pero la deuda, el
+   disponible y las cuotas de la tarjeta mentían. */
+console.log('\n12b. CADA COBRO A SU CUENTA\n');
+await seccion('12b. CADA COBRO A SU CUENTA', async () => {
+  const p = await pagina();
+  const CASOS = [
+    [{tarjeta:'3377', clase:'debito',  tipo:'gasto'}, 'banco',   'débito con dígitos que no conoce'],
+    [{tarjeta:'8240', clase:'credito', tipo:'gasto'}, 'tarjeta', 'crédito con los dígitos de la Visa'],
+    [{tarjeta:'',     clase:'debito',  tipo:'gasto'}, 'banco',   'débito sin dígitos'],
+    [{tarjeta:'9999', clase:'',        tipo:'gasto'}, 'banco',   'sin saber de qué tarjeta salió'],
+    [{tarjeta:'8240', clase:'',        tipo:'pago'},  'tarjeta', 'un "pago recibido"'],
+  ];
+  const r = await mirar(p, casos => casos.map(([aviso, espera, nombre]) => {
+    const id = window.cuentaDeAviso(aviso);
+    const c = window.Pulso.D.cuentas.find(x => x.id === id) || {};
+    return {nombre, espera, dio: c.tipo, cuenta: c.nombre};
+  }), CASOS);
+  const malos = (r || []).filter(x => x.dio !== x.espera);
+  ok(Array.isArray(r) && r.length === CASOS.length && malos.length === 0,
+     'cada cobro cae en la cuenta que le toca',
+     malos.length ? malos.map(x => `${x.nombre} → ${x.cuenta}`).join(' · ') : `los ${CASOS.length}`);
+
+  /* Y si le pone los dígitos a una cuenta, esos mandan sobre todo. */
+  const porDigitos = await mirar(p, () => {
+    const P = window.Pulso;
+    const banco = P.D.cuentas.find(c => c.tipo === 'banco');
+    banco.ult = '3377';
+    const id = window.cuentaDeAviso({tarjeta:'3377', clase:'', tipo:'gasto'});
+    const r = id === banco.id;
+    banco.ult = '';
+    return r;
+  });
+  ok(porDigitos === true, 'si le pone los 4 dígitos a una cuenta, esos mandan');
+
+  await p.cerrarCtx();
+});
+
 /* ---------- 13. No se perdió ningún dato al rediseñar ----------
    El riesgo real de mover la pantalla entera es que una cifra se
    quede en el camino sin que nadie lo note. Esta lista es la de la
@@ -723,6 +765,20 @@ await seccion('14. NO SE PERDIÓ NINGÚN CONTROL', async () => {
   const faltanAj = await mirar(p, l => l.filter(x => !document.getElementById(x)), AJ);
   ok(Array.isArray(faltanAj) && faltanAj.length === 0, 'y los de Ajustes al abrirlos',
      Array.isArray(faltanAj) && faltanAj.length ? 'falta: ' + faltanAj.join(', ') : 'todos');
+
+  /* Una cuenta por cada cuenta, para los últimos cuatro dígitos, y
+     que el número quepa: con letras muy separadas el cuarto dígito
+     se salía de la caja y no se veía. */
+  const dig = await mirar(p, () => {
+    const i = [...document.querySelectorAll('#ajDigitos input[data-c]')];
+    return {cuantos: i.length, cuentas: window.Pulso.D.cuentas.length,
+            cortados: i.filter(x => x.scrollWidth > x.clientWidth + 1)
+                       .map(x => x.value || x.dataset.c)};
+  });
+  ok(dig.cuantos === dig.cuentas, 'hay un campo de dígitos por cuenta',
+     `${dig.cuantos} de ${dig.cuentas}`);
+  ok(dig.cortados.length === 0, 'y los cuatro dígitos caben en su caja',
+     dig.cortados.length ? 'cortado: ' + dig.cortados.join(', ') : 'todos');
   await atrasGesto(p);
 
   ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
