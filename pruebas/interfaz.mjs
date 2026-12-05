@@ -810,6 +810,103 @@ await seccion('12b. CADA COBRO A SU CUENTA', async () => {
   await p.cerrarCtx();
 });
 
+/* ---------- 12d. Cada renglón se abre ----------
+   Decía "Entró Q10,380" y al tocarlo no pasaba nada: el número sin
+   forma de ver de dónde salió no sirve para controlar nada. Ahora
+   cada renglón con movimientos detrás abre la lista con fechas. */
+console.log('\n12d. CADA RENGLÓN SE ABRE\n');
+await seccion('12d. CADA RENGLÓN SE ABRE', async () => {
+  const p = await pagina();
+
+  /* Todo renglón con movimientos detrás tiene que ser tocable, y
+     ninguno sin ellos debe fingir que lo es. */
+  const estado = await mirar(p, () => {
+    const out = [];
+    document.querySelectorAll('#resumenCuenta .cfila, #resumenTC .cfila').forEach(f => {
+      const k = f.querySelector('b').childNodes[0].textContent.trim();
+      const det = f.dataset.det || '';
+      out.push({k, abrible: f.tagName === 'BUTTON',
+                n: det ? window.movsDeRenglon(det).length : 0});
+    });
+    return out;
+  });
+  const mal = estado.filter(x => (x.n > 0) !== x.abrible);
+  ok(mal.length === 0, 'se abre justo lo que tiene movimientos detrás',
+     mal.length ? mal.map(x => `${x.k}: ${x.n} mov, abrible ${x.abrible}`).join(' · ') : estado.length + ' renglones');
+
+  /* Abrir uno de verdad: la lista, con fechas, y que sume igual. */
+  const abrio = await clic(p, '#resumenCuenta .cfila.abrible', 600);
+  const det = await mirar(p, () => {
+    const h = document.getElementById('hDetalle');
+    const filas = [...document.querySelectorAll('#detLista .mov')];
+    const suma = filas.reduce((a, f) =>
+      a + (parseFloat(f.querySelector('.val').textContent.replace(/[^0-9.,]/g,'').replace(/,/g,'')) || 0), 0);
+    return {abierta: h.classList.contains('on'), filas: filas.length,
+            conFecha: filas.filter(f => /\d/.test(f.querySelector('.cuerpo span').textContent)).length,
+            titulo: document.getElementById('detTitulo').textContent.trim(), suma};
+  });
+  ok(abrio && det.abierta, 'tocar un renglón abre su detalle', det.titulo);
+  ok(det.filas > 0, 'con sus movimientos dentro', det.filas + ' filas');
+  ok(det.conFecha === det.filas, 'y cada uno lleva su fecha',
+     `${det.conFecha} de ${det.filas}`);
+
+  /* Lo que suma la lista tiene que ser lo que decía el renglón. */
+  const cuadra = await mirar(p, () => {
+    const t = document.getElementById('detSub').textContent;
+    const m = t.match(/([\d,]+\.\d{2})/);
+    const suma = m ? parseFloat(m[1].replace(/,/g,'')) : null;
+    const filas = [...document.querySelectorAll('#detLista .mov')].reduce((a, f) =>
+      a + (parseFloat(f.querySelector('.val').textContent.replace(/[^0-9.,]/g,'').replace(/,/g,'')) || 0), 0);
+    return suma === null ? null : Math.abs(suma - filas) < 0.02;
+  });
+  ok(cuadra !== false, 'y la lista suma lo que dice el renglón');
+
+  /* El gesto de atrás cierra el detalle, no saca de la app. */
+  await atrasGesto(p);
+  const cerro = await mirar(p, () => ({
+    hoja: document.getElementById('hDetalle').classList.contains('on'),
+    vivo: !!window.Pulso}));
+  ok(!cerro.hoja && cerro.vivo, 'el gesto de atrás lo cierra sin salirse');
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
+/* ---------- 12e. La tarjeta no inventa ----------
+   Cero no es lo mismo que "no sé". Si no hay estado cargado del
+   mes, decirlo; pintar Q0.00 como si fuera un hecho es lo que
+   hacía creer que la app estaba rota. */
+console.log('\n12e. LA TARJETA NO INVENTA\n');
+await seccion('12e. LA TARJETA NO INVENTA', async () => {
+  const p = await pagina();
+  const sinAncla = await mirar(p, () => {
+    window.Pulso.D.tarjeta.ancla = {fecha:'', saldo:0};
+    window.pintarMes();
+    return {aviso: !!document.querySelector('#resumenTC .nota'),
+            texto: (document.querySelector('#resumenTC .nota') || {}).textContent || ''};
+  });
+  ok(sinAncla.aviso, 'sin punto de partida lo dice, no inventa un saldo',
+     sinAncla.texto.trim().slice(0, 50));
+
+  const sinMes = await mirar(p, () => {
+    const P = window.Pulso;
+    P.D.tarjeta.ancla = {fecha: P.hoy(), saldo: 500};
+    P.D.movs = P.D.movs.filter(m => m.cuentaId !== P.D.tarjeta.cuentaId);
+    window.pintarMes();
+    const filas = [...document.querySelectorAll('#resumenTC .cfila')]
+      .map(f => f.querySelector('b').childNodes[0].textContent.trim() + '=' +
+                f.querySelector('span').textContent.trim());
+    return {aviso: !!document.querySelector('#resumenTC .nota'), filas};
+  });
+  ok(sinMes.aviso, 'sin estado del mes avisa en vez de pintar Q0.00');
+  ok(sinMes.filas.some(f => f.startsWith('Gastado con la tarjeta=—')),
+     'y lo gastado con la tarjeta sale como "—", no como cero',
+     sinMes.filas.find(f => f.startsWith('Gastado con la tarjeta')) || '?');
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
 /* ---------- 13. No se perdió ningún dato al rediseñar ----------
    El riesgo real de mover la pantalla entera es que una cifra se
    quede en el camino sin que nadie lo note. Esta lista es la de la
@@ -924,7 +1021,7 @@ await seccion('14. NO SE PERDIÓ NINGÚN CONTROL', async () => {
                  'flujoBar','apDinero',
                  'statMeses','statCtx','statSemana','statCats','statDatos','pulsoSvg','pulsoSel',
                  'mesAtras','mesAdelante','mesNombre','vPalabra','vFrase','medFill','medTick',
-                 'resumenCuenta','focos','tcLinea','mesDetalle',
+                 'resumenCuenta','resumenTC','focos','mesDetalle','hDetalle','detLista','cSaldo','cFecha','cLimite',
                  'hMov','hPend','hAjustes','hCorte','hCuotas','hImportar','hNuevaCuota','hFijos',
                  'mMonto','mComercio','mFecha','mCuentas','mTipo','mCats','mGuardar','mBorrar',
                  'cGuardar','qGuardar','impCuentas','impArchivo','impTexto','impGuardar',

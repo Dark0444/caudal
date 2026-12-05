@@ -660,3 +660,46 @@ label.boton{cursor:pointer}
    propio: en un contenedor flex sin él se colapsan a cero. */
 .tcLinea .cuota .pips{flex:0 0 96px;margin-top:0}
 .tcLinea .cuota .pips i{height:4px;max-width:none}
+
+/* Un renglón que se puede abrir lo dice: lleva el número de
+   movimientos que hay detrás y reacciona al toque. Antes decía
+   "Entró Q10,380" y no pasaba nada al tocarlo. */
+.cfila.abrible{width:100%;text-align:left;transition:background .15s}
+.cfila.abrible:active{background:var(--sup)}
+.cuenta-n{
+  flex:none;min-width:24px;height:22px;padding:0 7px;border-radius:var(--r-pill);
+  background:var(--sup-2);color:var(--texto-2);
+  font-style:normal;font-size:11.5px;font-weight:700;
+  display:inline-flex;align-items:center;justify-content:center;
+}
+.cfila.abrible::after{content:'›';font-size:19px;color:var(--texto-3);line-height:1;flex:none}
+.cuenta-n.vacia{background:transparent;color:var(--texto-3);font-weight:500;padding:0}
+
+/* El rótulo de cada bloque lleva una aclaración al lado: en la
+   cuenta el dinero ya salió, en la tarjeta todavía se debe. */
+.rotulo em{
+  font-style:normal;font-weight:400;letter-spacing:0;
+  text-transform:none;color:var(--texto-3);margin-left:9px;font-size:11.5px;
+}
+
+/* Un aviso dentro de un bloque, cuando falta un dato para poder
+   decir la verdad. Cero no es lo mismo que "no sé". */
+.nota{
+  margin:12px 0 4px;padding:13px 15px;border-radius:var(--r-m);
+  background:var(--sup);border-left:2px solid var(--senal);
+  font-size:13px;line-height:1.5;color:var(--texto-2);
+}
+.nota b{color:var(--texto);font-weight:600}
+.nota .acc{display:block;margin-top:7px;color:var(--senal);font-weight:600;font-size:13px}
+
+/* Las cuotas, compactas, dentro del bloque de la tarjeta. */
+.cuotas-mini{margin-top:14px;padding-top:13px;border-top:1px solid var(--linea)}
+.cuota-mini{display:flex;align-items:center;gap:12px;padding:8px 0}
+.cuota-mini b{flex:1;font-size:13.5px;font-weight:500;min-width:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cuota-mini .pips{flex:0 0 78px;margin-top:0}
+.cuota-mini .pips i{height:4px;max-width:none}
+.cuota-mini .cif{flex:none;text-align:right;font-size:13.5px;font-weight:700}
+.cuota-mini .cif em{display:block;font-style:normal;font-size:10.5px;
+  color:var(--texto-3);font-weight:400;margin-top:1px}
+.cuotas-mini .acc{margin-top:9px;color:var(--senal);font-weight:600;font-size:13px}

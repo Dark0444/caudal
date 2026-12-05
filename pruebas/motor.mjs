@@ -114,26 +114,21 @@ ok(cOct.parcial === false, 'un mes cerrado se compara entero, no a medias');
 
 /* --- 6. La tarjeta --- */
 console.log('\n6. TARJETA\n');
-const t = P.estadoTarjeta();
-ok(Math.abs(t.limite - 4000) < 0.01, 'límite Q4,000', P.fmt(t.limite));
-ok(t.estimado >= 0, 'lo usado nunca es negativo', P.fmt(t.estimado));
-ok(Math.abs(t.estimado + t.disponible - t.limite) < 0.02,
-   'usado + disponible = límite', `${P.fmt(t.estimado)} + ${P.fmt(t.disponible)} = ${P.fmt(t.limite)}`);
-ok(Math.abs(t.alDia + t.flotante - t.utilizado) < 0.02,
-   'saldo al día + flotante = crédito utilizado',
-   `${P.fmt(t.alDia)} + ${P.fmt(t.flotante)} = ${P.fmt(t.utilizado)}`);
-ok(t.alCorriente === true, 'con pago contado y mínimo en cero, está al día');
-ok(t.proxCorte === '2026-12-10', 'el próximo corte es el 10 de diciembre', t.proxCorte);
-/* Lo capturado después de la foto del banco se suma a lo usado */
-P.agregarMov({fecha:'2026-12-01', monto:250, comercio:'SUBWAY OBELISCO', cuentaId:'tc'});
-const t2 = P.estadoTarjeta();
-ok(Math.abs(t2.estimado - (t.utilizado + 250)) < 0.02,
-   'un cobro posterior sube lo usado', `${P.fmt(t.utilizado)} → ${P.fmt(t2.estimado)}`);
-ok(Math.abs(t2.disponible - (t.disponible - 250)) < 0.02,
-   'y baja el disponible', P.fmt(t2.disponible));
-ok(t.cuotas.length === 1 && t.cuotas[0].faltan === 5,
-   'VisaCuotas La Curacao: faltan 5 de 6', `restante ${P.fmt(t.cuotas[0].restante)}`);
-ok(Math.abs(t.cuotas[0].restante - 3333.33) < 0.005, 'quedan exactamente Q3,333.33 en cuotas', P.fmt(t.cuotas[0].restante));
+/* Envuelta en seccion(): si revienta, no puede llevarse la batería
+   entera por delante. Ya pasó dos veces. */
+seccion('6. TARJETA', () => {
+  P.D.tarjeta.ancla = {fecha:'2026-12-04', saldo:1113.07};
+  P.D.tarjeta.limite = 4000;
+  const t = P.estadoTarjeta();
+  ok(Math.abs(t.limite - 4000) < 0.01, 'límite Q4,000', P.fmt(t.limite));
+  ok(t.estimado >= 0, 'lo usado nunca es negativo', P.fmt(t.estimado));
+  ok(Math.abs(t.estimado + t.disponible - t.limite) < 0.02,
+     'usado + disponible = límite',
+     `${P.fmt(t.estimado)} + ${P.fmt(t.disponible)} = ${P.fmt(t.limite)}`);
+  ok(Math.abs(t.estimado - 1113.07) < 0.02,
+     'sin movimientos después del ancla, debe exactamente lo anclado', P.fmt(t.estimado));
+  ok(t.proxCorte === '2026-12-10', 'el próximo corte es el 10 de diciembre', t.proxCorte);
+});
 
 /* --- 7. Aprender de una corrección --- */
 console.log('\n7. APRENDE CUANDO ÉL CORRIGE\n');
@@ -232,6 +227,13 @@ seccion('10. UN MIÉRCOLES QUE SÍ FUE A LA OFICINA', () => {
 console.log('\n11. LAS CUOTAS AVANZAN SOLAS CON CADA PAGO\n');
 seccion('11. LAS CUOTAS AVANZAN SOLAS CON CADA PAGO', () => {
     P.cargar();
+    /* El plan se crea aquí: antes la prueba usaba uno que venía
+       escrito a mano en el código del motor, que es justo lo que se
+       quitó. Una prueba que depende de datos de ejemplo del
+       producto deja de probar en cuanto el producto deja de
+       traerlos. */
+    P.D.tarjeta.cuotas = [{nombre:'La Curacao', monto:666.67, totalPlan:4000,
+                           pagadas:1, total:6, desde:'2026-11-09'}];
     const q = P.D.tarjeta.cuotas[0];
     ok(q.pagadas === 1, 'arranca en 1 de 6', `${q.pagadas}/${q.total}`);
     P.agregarMov({tipo:'pago', monto:700, comercio:'PAGO, GRACIAS', fecha:'2026-12-03', cuentaId:'tc'});
@@ -376,6 +378,80 @@ seccion('13. CARGAR ENCIMA', () => {
   ok(P.D.movs.some(m => m.huella === 'x2'), 'y lo de otra cuenta también');
 
   ok(P.comprobar().length === 0, 'sin incoherencias', P.comprobar().slice(0,2).join(' | ') || 'limpio');
+});
+
+/* ==========================================================
+   15. LA TARJETA SALE DEL ESTADO, NO DE UNA FOTO
+   Durante semanas esta parte vivió de números escritos a mano en
+   el código —saldo, corte, cuotas— congelados en una fecha. La
+   app ignoraba los movimientos cargados y repetía los de otro
+   mes: "no cuadra nada", y tenía razón.
+   ========================================================== */
+console.log('\n15. LA TARJETA SALE DEL ESTADO, NO DE UNA FOTO\n');
+const igual = (a, b, msg) => ok(Math.abs(a - b) < 0.005, msg, a.toFixed(2) + ' (esperado ' + b.toFixed(2) + ')');
+seccion('15. LA TARJETA SALE DEL ESTADO', () => {
+  P.cargar();
+  P.D.cuentas = [{id:'pro',nombre:'Cuenta',tipo:'banco',color:'#6FD6A8',ult:''},
+                 {id:'tc', nombre:'Visa',  tipo:'tarjeta',color:'#F5C451',ult:'8240'}];
+  P.D.movs = []; P.D.tarjeta.cuotas = [];
+  P.D.tarjeta.diaCorte = 10;
+  /* Nada escrito a mano de fábrica: un saldo inventado es mentira
+     desde el día siguiente. */
+  ok(!P.D.tarjeta.ancla.fecha && !P.D.tarjeta.limite,
+     'de fábrica no trae ningún saldo inventado',
+     JSON.stringify(P.D.tarjeta.ancla));
+  const movs = [
+    ['2026-11-05', 'COMPRA POR POS - TIENDA', 300, 0],
+    ['2026-11-08', 'COMPRA POR POS - GASOLINERA', 200, 0],
+    // corte del 10 de noviembre: hasta aquí van 500
+    ['2026-11-20', 'COMPRA POR POS - RESTAURANTE', 150, 0],
+    ['2026-11-25', 'PAGO TC', 0, 500],
+  ];
+  P.importarEstado(movs.map(([f,d,deb,cre]) => {
+    const [a,m,dd] = f.split('-');
+    return `${+dd}/${+m}/${a}\t\t${d}\t${deb.toFixed(2)}\t${cre.toFixed(2)}`;
+  }).join('\n'), 'tc');
+  /* El ancla: debía 0 justo antes del primer movimiento. */
+  P.D.tarjeta.ancla = {fecha:'2026-11-01', saldo:0};
+  P.D.tarjeta.limite = 4000;
+  igual(P.saldoTarjetaEn('2026-11-05'), 300, 'el saldo camina con cada compra');
+  igual(P.saldoTarjetaEn('2026-11-10'), 500, 'y llega al corte con lo del ciclo');
+  igual(P.saldoTarjetaEn('2026-11-20'), 650, 'sigue sumando después del corte');
+  igual(P.saldoTarjetaEn('2026-11-30'), 150, 'y el pago recibido lo baja');
+  /* Hacia atrás también: el ancla puede ser posterior. */
+  P.D.tarjeta.ancla = {fecha:'2026-11-30', saldo:150};
+  igual(P.saldoTarjetaEn('2026-11-10'), 500,
+        'con el ancla al final, el saldo de antes se reconstruye hacia atrás');
+  /* El corte: el banco cobra el saldo del corte menos lo abonado
+     después, no el saldo de hoy. Es la diferencia entre la tarjeta
+     y el débito, y es la que más confunde. */
+  const t = P.estadoTarjeta();
+  igual(t.saldoCorte, 500, 'saldo al corte: lo del 10 de noviembre');
+  igual(t.abonadoTrasCorte, 500, 'abonado después del corte');
+  igual(t.aPagar, 0, 'ya pagó la factura: no debe nada de ese corte');
+  ok(t.alCorriente === true, 'y por eso está al corriente');
+  igual(t.flotante, 150, 'lo comprado tras el corte queda flotando');
+  igual(t.estimado, 150, 'debe hoy solo lo que aún no le han cobrado');
+  igual(t.disponible, 3850, 'y el disponible sale del límite menos eso');
+  /* Si no ha pagado, debe el saldo del corte completo. */
+  P.D.movs = P.D.movs.filter(m => m.tipo !== 'pago');
+  P.D.tarjeta.ancla = {fecha:'2026-11-01', saldo:0};
+  const t2 = P.estadoTarjeta();
+  igual(t2.aPagar, 500, 'sin pagar, debe el saldo del corte entero');
+  ok(t2.alCorriente === false, 'y no está al corriente');
+  igual(t2.estimado, 650, 'aunque ya deba más, por lo de después del corte');
+  /* Los cortes son los días 10, sin importar el mes. */
+  ok(P.corteAntesDe('2026-12-04') === '2026-11-10',
+     'el 4 de diciembre todavía pertenece al corte de noviembre', P.corteAntesDe('2026-12-04'));
+  ok(P.corteAntesDe('2026-12-11') === '2026-12-10',
+     'el 11 de diciembre ya pasó el corte', P.corteAntesDe('2026-12-11'));
+  ok(P.corteDespuesDe('2026-12-04') === '2026-12-10',
+     'y el siguiente corte es el 10 de diciembre', P.corteDespuesDe('2026-12-04'));
+  /* Sin ancla no se inventa un saldo: se cuenta solo lo cargado y
+     la app lo dice. */
+  P.D.tarjeta.ancla = {fecha:'', saldo:0};
+  const t3 = P.estadoTarjeta();
+  ok(t3.anclada === false, 'sin ancla, la app sabe que no tiene punto de partida');
 });
 
 console.log(`\n${'='.repeat(50)}\n${fallos} fallo(s) en total\n`);

@@ -207,7 +207,6 @@ function pintarMes(){
   /* ---- El mes como lo cuenta el banco ---- */
   pintarResumenCuenta(r);
   pintarFocos(r);
-  pintarTcLinea();
   $('salMovs').textContent = `${r.cuantos + r.cuantosIngresos}`;
 
   pintarCats(r);
@@ -244,20 +243,131 @@ function pintarMedidor(r, normal){
    tampoco es consumo suyo. Mezclarlas es lo que hacía que nunca
    cuadrara con el banco. */
 function pintarResumenCuenta(r){
-  const filas = [
-    ['Entró',  r.totalIngresos, `${r.cuantosIngresos} ${r.cuantosIngresos === 1 ? 'depósito' : 'depósitos'}`, 'var(--pago)'],
-    ['Gastado', r.total, 'compras y cajero', 'var(--senal)'],
-    ['Enviado', r.totalEnvios, 'transferencias a terceros', 'var(--texto-2)'],
-    ['Pagado a la tarjeta', r.totalPagos, 'no es gasto: ya lo era al comprar', 'var(--texto-2)'],
-  ].filter(x => x[1] > 0 || x[0] === 'Gastado');
+  const tcId = P.D.tarjeta.cuentaId;
+  const enCuenta = m => m.cuentaId !== tcId;
 
-  const queda = r.totalIngresos > 0
+  /* --- Tu dinero: lo que ya salió de la cuenta --- */
+  const gastoCuenta = P.movsDe(mesSel)
+    .filter(m => P.GASTADO.indexOf(m.tipo) >= 0 && enCuenta(m));
+  const filas = [
+    ['Entró',  r.totalIngresos, `${r.cuantosIngresos} ${r.cuantosIngresos === 1 ? 'depósito' : 'depósitos'}`,
+     'var(--pago)', 'ingreso'],
+    ['Gastado', gastoCuenta.reduce((a, m) => a + m.monto, 0),
+     'compras y cajero, con tu dinero', 'var(--senal)', 'gastoCuenta'],
+    ['Enviado', r.totalEnvios, 'transferencias a terceros', 'var(--texto-2)', 'envio'],
+    ['Pagado a la tarjeta', r.totalPagos, 'no es gasto: ya lo era al comprar', 'var(--texto-2)', 'pago'],
+  ];
+  const cierre = r.totalIngresos > 0
     ? `<div class="cfila cierre"><b>${r.queda >= 0 ? 'Te quedó' : 'Te faltó'}</b>
          <span class="cif" style="color:${r.queda >= 0 ? 'var(--pago)' : 'var(--caro)'}">${P.fmt(Math.abs(r.queda))}</span></div>`
     : '';
-  $('resumenCuenta').innerHTML = filas.map(([k, v, s, col]) =>
-    `<div class="cfila"><b>${k}<em>${s}</em></b><span class="cif" style="color:${col}">${P.fmt(v)}</span></div>`
-  ).join('') + queda;
+  $('resumenCuenta').innerHTML = filas.map(([k, v, s2, col, que]) =>
+    renglon(k, v, s2, col, que, cuantos(que))).join('') + cierre;
+
+  /* --- La tarjeta: lo que todavía le debe al banco --- */
+  pintarResumenTC(r);
+}
+
+/* Cuántos movimientos hay detrás de cada renglón, para que se note
+   que se puede abrir y cuánto hay dentro. */
+function movsDeRenglon(que){
+  const tcId = P.D.tarjeta.cuentaId;
+  const mm = P.movsDe(mesSel);
+  if(que === 'ingreso')     return mm.filter(m => m.tipo === 'ingreso');
+  if(que === 'envio')       return mm.filter(m => m.tipo === 'envio');
+  if(que === 'pago')        return mm.filter(m => m.tipo === 'pago');
+  if(que === 'gastoCuenta') return mm.filter(m => P.GASTADO.indexOf(m.tipo) >= 0 && m.cuentaId !== tcId);
+  if(que === 'gastoTC')     return mm.filter(m => m.tipo === 'gasto' && m.cuentaId === tcId);
+  if(que === 'tcTodo')      return P.movsTarjeta();
+  return [];
+}
+const cuantos = que => movsDeRenglon(que).length;
+
+/* Un renglón del resumen. Si hay movimientos detrás, se abre. */
+function renglon(k, v, sub, color, que, n, extra){
+  const abrible = n > 0;
+  return `<${abrible ? 'button' : 'div'} class="cfila${abrible ? ' abrible' : ''}"${
+      abrible ? ` data-det="${que}" data-t="${esc(k)}"` : ''}>
+    <b>${k}<em>${sub}</em></b>
+    <span class="cif" style="color:${color}">${v === null ? '—' : P.fmt(v)}</span>
+    ${abrible ? `<i class="cuenta-n">${n}</i>` : (extra ? `<i class="cuenta-n vacia">${extra}</i>` : '')}
+  </${abrible ? 'button' : 'div'}>`;
+}
+
+/* La tarjeta no es dinero suyo: es dinero del banco. Por eso va en
+   su propio bloque y con sus propias fechas —el ciclo de corte—, no
+   con el mes natural. */
+function pintarResumenTC(r){
+  const t = P.estadoTarjeta();
+  const dm = f => { const [, , d] = f.split('-'); return `${+d} ${P.nombreMesCorto(f.slice(0,7))}`; };
+  const gTC = movsDeRenglon('gastoTC');
+  const gastadoTC = gTC.reduce((a, m) => a + m.monto, 0);
+
+  /* Cero no es lo mismo que "no sé". Si no hay ningún movimiento de
+     la tarjeta en el mes, decirlo: callarlo y pintar Q0.00 es lo que
+     hacía creer que la app estaba rota. */
+  const hayDelMes = gTC.length > 0 ||
+    P.movsTarjeta().some(m => m.fecha.slice(0,7) === mesSel);
+  const aviso = !t.anclada
+    ? `<div class="nota"><b>Falta decirle cuánto debes.</b> Sin eso el saldo de la tarjeta no puede salir de ningún lado.
+       <button class="acc" id="ponerTC">poner los datos de la tarjeta</button></div>`
+    : !hayDelMes
+    ? `<div class="nota">No has cargado el estado de la Visa de ${P.nombreMes(mesSel)}, así que lo gastado con la tarjeta este mes no se puede saber.
+       <button class="acc" id="ponerTC">datos de la tarjeta</button></div>`
+    : '';
+
+  const filas = [
+    renglon('Gastado con la tarjeta', hayDelMes ? gastadoTC : null,
+            hayDelMes ? `${gTC.length} ${gTC.length === 1 ? 'compra' : 'compras'} en ${P.nombreMesCorto(mesSel)}`
+                      : 'sin estado cargado de este mes',
+            'var(--senal)', 'gastoTC', hayDelMes ? gTC.length : 0, 'sin datos'),
+    renglon('Debes hoy', t.anclada || t.estimado > 0 ? t.estimado : null,
+            t.anclada ? `anclado a lo que debías el ${dm(t.ancla.fecha)}` : 'sin punto de partida',
+            'var(--texto)', '', 0, t.anclada ? '' : '—'),
+    renglon(t.alCorriente ? 'Nada que pagar' : 'A pagar', t.aPagar,
+            t.alCorriente
+              ? `el próximo corte es el ${dm(t.proxCorte)}`
+              : `del corte del ${dm(t.ultCorte)} · vence el ${dm(t.fechaPago)}${t.pagoEstimado ? ' (estimado)' : ''}`,
+            t.alCorriente ? 'var(--pago)' : 'var(--caro)', '', 0),
+  ];
+  if(t.flotante > 0.004)
+    filas.push(renglon('Aún sin cobrar', t.flotante,
+      `comprado después del corte: cae en la factura siguiente`, 'var(--texto-2)', '', 0));
+  if(t.limite > 0)
+    filas.push(renglon('Disponible', t.disponible,
+      `de ${P.fmt0(t.limite)} de límite`, 'var(--texto-2)', '', 0));
+
+  const vivas = (t.cuotas || []).filter(q => !q.listo);
+  const cuotas = !vivas.length ? '' : `<div class="cuotas-mini">` + vivas.map(q => {
+    const pips = Array.from({length: Math.min(q.total, 12)},
+      (_, i) => `<i class="${i < q.pagadas ? 'lleno' : ''}"></i>`).join('');
+    return `<div class="cuota-mini"><b>${esc(q.nombre)}</b>
+      <span class="pips">${pips}</span>
+      <span class="cif">${P.fmt(q.monto)}<em>${q.pagadas} de ${q.total}</em></span></div>`;
+  }).join('') + `<button class="acc" id="verCuotas">gestionar cuotas</button></div>`;
+
+  $('resumenTC').innerHTML = aviso + filas.join('') + cuotas;
+  const bp = $('ponerTC'); if(bp) bp.onclick = abrirCorte;
+  const bc = $('verCuotas'); if(bc) bc.onclick = abrirCuotas;
+}
+
+/* Abrir un renglón: la lista de lo que hay detrás, con fechas. Es
+   lo que faltaba — decía "Entró Q10,380" y no había forma de ver
+   de dónde salió. */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-det]'); if(!b) return;
+  abrirDetalle(b.dataset.t, movsDeRenglon(b.dataset.det));
+});
+function abrirDetalle(titulo, movs){
+  const l = movs.slice().sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0);
+  const suma = l.reduce((a, m) => a + m.monto, 0);
+  $('detTitulo').textContent = titulo;
+  $('detSub').textContent = `${l.length} ${l.length === 1 ? 'movimiento' : 'movimientos'} · ${P.fmt(suma)} en ${P.nombreMes(mesSel)}`;
+  $('detLista').innerHTML = !l.length
+    ? '<div class="vacio">Nada aquí todavía.</div>'
+    : l.map(m => fila(m, true)).join('');
+  abrir('hDetalle');
+  vibrar(8);
 }
 
 /* Los tres rubros que de verdad mueven el mes, con una línea que
@@ -299,33 +409,6 @@ $('focos').onclick = e => {
   irA('movs'); vibrar(8);
 };
 
-/* La tarjeta en una línea, y por su ciclo: el estado de cuenta no
-   va del 1 al 30 sino de corte a corte, y lo que compró después del
-   último corte todavía no se le ha cobrado. */
-function pintarTcLinea(){
-  const t = P.estadoTarjeta();
-  const el = $('tcLinea');
-  if(!t){ el.classList.add('oculto'); return; }
-  el.classList.remove('oculto');
-  /* "mar 10 – jue 10" no dice nada: hacen falta los meses, porque
-     el ciclo cruza de uno a otro. */
-  const dm = f => { const [, m, d] = f.split('-'); return `${+d} ${P.nombreMesCorto(f.slice(0,7))}`; };
-  /* El ciclo va de corte a corte, que es como factura el banco: lo
-     comprado después del último corte aún no se le ha cobrado. */
-  const ciclo = t.fechaCorte && t.proxCorte ? `ciclo ${dm(t.fechaCorte)} – ${dm(t.proxCorte)}`
-              : t.proxCorte ? `corta el ${dm(t.proxCorte)}` : '';
-  const deuda = t.alCorriente ? 'estás al día'
-    : `paga ${P.fmt(t.aPagar)}${t.fechaPago ? ' antes del ' + dm(t.fechaPago) : ''}`;
-  const cuotas = (t.cuotas || []).filter(q => !q.listo).slice(0, 2).map(q => {
-    const pips = Array.from({length: Math.min(q.total, 12)},
-      (_, i) => `<i class="${i < q.pagadas ? 'lleno' : ''}"></i>`).join('');
-    return `<span class="cuota"><b>${esc(q.nombre)}</b><span class="pips">${pips}</span></span>`;
-  }).join('');
-  el.innerHTML =
-    `<span class="fila1"><b>${esc((P.D.cuentas.find(c => c.tipo === 'tarjeta') || {}).nombre || 'La tarjeta')}</b><span class="cif">${P.fmt(t.estimado)}</span></span>
-     <span class="fila2">${deuda}${ciclo ? ' · ' + ciclo : ''}</span>${cuotas}`;
-  $('salTc').textContent = P.fmt(t.estimado);
-}
 
 /* ---------- La línea de pulso ----------
    Un trazo que recorre el mes: plano los días sin gasto, con
@@ -637,12 +720,16 @@ function pintarMovs(){
   }).join('');
 }
 
-function fila(m){
+function fila(m, conFecha){
   const c = P.CATS[m.cat] || P.CATS.otros;
   const entra = m.tipo === 'ingreso';
   const col = entra ? 'var(--pago)' : c.c;
   const cuenta = P.D.cuentas.find(x => x.id === m.cuentaId);
-  const sub = [c.n, cuenta ? cuenta.nombre : null, m.ctx === 'trabajo' ? 'oficina' : null]
+  /* Con fecha cuando la fila va suelta, fuera de la lista agrupada
+     por días: era lo que faltaba al abrir "Entró" —veía el total y
+     no de dónde salía ni cuándo. */
+  const sub = [conFecha ? P.fechaLarga(m.fecha) : null, c.n,
+               cuenta ? cuenta.nombre : null, m.ctx === 'trabajo' ? 'oficina' : null]
     .filter(Boolean).join(' · ');
   return `<button class="mov" data-mov="${m.id}">
     <span class="cara" style="background:${tenue(col)};color:${col}">${c.g}</span>
@@ -651,6 +738,10 @@ function fila(m){
   </button>`;
 }
 $('movsLista').onclick = e => {
+  const b = e.target.closest('[data-mov]');
+  if(b) abrirMov(b.dataset.mov);
+};
+$('detLista').onclick = e => {
   const b = e.target.closest('[data-mov]');
   if(b) abrirMov(b.dataset.mov);
 };
@@ -679,7 +770,7 @@ function pintarTarjeta(){
 
   /* Cuánto del límite llevas usado, antes de la tabla de cifras:
      es la pregunta que se hace al abrir esta pestaña. */
-  const pctUso = t.limite > 0 ? Math.min(100, t.usado * 100) : 0;
+  const pctUso = t.limite > 0 ? Math.min(100, (t.usado || 0) * 100) : 0;
   $('tcUso').firstElementChild.style.cssText =
     `width:${pctUso.toFixed(1)}%;background:${pctUso >= 80 ? 'var(--gasto)' : 'var(--senal)'}`;
   $('tcUsoPie').innerHTML = t.limite > 0
@@ -687,22 +778,24 @@ function pintarTarjeta(){
       `<span style="color:var(--texto-3)">${pctUso.toFixed(0)}% del límite</span>`
     : '<span>sin límite registrado</span>';
 
-  const d = [
-    ['Disponible', P.fmt(t.disponible), `${((1 - t.usado) * 100).toFixed(0)}% de ${P.fmt0(t.limite)}`],
-    ['Crédito usado', P.fmt(t.estimado), t.flotante > 0 ? `incluye ${P.fmt(t.flotante)} flotante` : 'del límite'],
-    ['Saldo al corte', P.fmt(t.saldoCorte), t.fechaCorte ? P.fechaLarga(t.fechaCorte) : 'sin corte'],
+  const d = [];
+  if(t.limite > 0)
+    d.push(['Disponible', P.fmt(t.disponible), `${((1 - t.usado) * 100).toFixed(0)}% de ${P.fmt0(t.limite)}`]);
+  d.push(['Debes hoy', P.fmt(t.estimado),
+          t.anclada ? 'desde lo que debías el ' + P.fechaLarga(t.ancla.fecha) : 'solo lo que has cargado']);
+  d.push(['Saldo al corte', P.fmt(t.saldoCorte), t.fechaCorte ? P.fechaLarga(t.fechaCorte) : 'sin corte']);
+  d.push(...[
     ['A pagar', P.fmt(t.aPagar), t.alCorriente ? 'estás al día'
       : (t.fechaPago ? (t.pagoEstimado ? 'hacia el ' + P.fechaLarga(t.fechaPago) + ' (estimado)'
                                        : 'antes del ' + P.fechaLarga(t.fechaPago)) : '')],
-  ];
-  const mes = P.movsDe(P.mesHoy()).filter(m => m.cuentaId === P.D.tarjeta.cuentaId && m.tipo === 'gasto');
+  ]);
+  if(t.flotante > 0.004)
+    d.push(['Aún sin cobrar', P.fmt(t.flotante), 'comprado tras el corte: va en la factura siguiente']);
+  const mes = P.movsDe(mesSel).filter(m => m.cuentaId === P.D.tarjeta.cuentaId && m.tipo === 'gasto');
   const gastoMes = mes.reduce((a, m) => a + m.monto, 0);
   d.push(['Gastado este mes', P.fmt(gastoMes), `${mes.length} ${mes.length === 1 ? 'compra' : 'compras'} con la tarjeta`]);
   if(t.comprometido > 0)
     d.push(['Falta en cuotas', P.fmt(t.comprometido), 'se irá cobrando mes a mes']);
-  if(t.consumosPost > 0 || t.abonosPost > 0)
-    d.push(['Capturado después', P.fmt(t.consumosPost),
-            t.abonosPost > 0 ? 'y abonaste ' + P.fmt(t.abonosPost) : 'aún no está en el banco']);
   if(t.puntos > 0) d.push(['Puntos Promerica', t.puntos.toLocaleString('es-GT'), 'acumulados']);
   if(t.dispCuotas > 0) d.push(['Línea de cuotas', P.fmt(t.dispCuotas), 'aparte del límite']);
   $('tcDatos').innerHTML = d.map(([k, v, s]) =>
@@ -999,35 +1092,35 @@ $('btnPend').onclick = abrirPend;
 /* ==========================================================
    HOJA: TARJETA — corte y cuotas
    ========================================================== */
-$('btnCorte').onclick = () => {
-  const t = P.D.tarjeta, b = t.banco || {}, c = t.corte || {};
+function abrirCorte(){
+  const t = P.D.tarjeta, b = t.banco || {}, a = t.ancla || {};
   const v = (id, x) => { const e = $(id); if(e) e.value = (x === undefined || x === null || x === '') ? '' : x; };
-  v('cFecha', c.fecha); v('cSaldo', Number(c.saldo || 0).toFixed(2));
-  v('cContado', Number(c.contado || 0).toFixed(2));
-  v('cMinimo', Number(c.minimo || 0).toFixed(2)); v('cPago', c.pago);
-  v('cAlDia', Number(b.alDia || 0).toFixed(2));
-  v('cFlotante', Number(b.flotante || 0).toFixed(2));
-  v('cDisponible', Number(b.disponible || 0).toFixed(2));
-  v('cLimite', Number(b.limite || 4000).toFixed(2));
-  v('cPuntos', b.puntos || 0);
-  v('cDispCuotas', Number(b.dispCuotas || 0).toFixed(2));
+  v('cSaldo', a.saldo ? Number(a.saldo).toFixed(2) : '');
+  v('cFecha', a.fecha || P.hoy());
+  v('cLimite', t.limite ? Number(t.limite).toFixed(2) : '');
+  v('cDiaCorte', t.diaCorte || 10);
+  v('cPago', b.fechaPago || '');
+  v('cPuntos', b.puntos || '');
+  v('cDispCuotas', b.dispCuotas ? Number(b.dispCuotas).toFixed(2) : '');
   abrir('hCorte');
-};
+}
+$('btnCorte').onclick = abrirCorte;
+
 $('cGuardar').onclick = () => {
   const n = id => { const e = $(id); return e ? (parseFloat(String(e.value).replace(/[^\d.,-]/g,'').replace(',','.')) || 0) : 0; };
   const v = id => { const e = $(id); return e ? e.value : ''; };
-  const alDia = n('cAlDia'), flot = n('cFlotante');
-  P.D.tarjeta.banco = {
-    fecha: P.hoy(), limite: n('cLimite') || 4000,
-    alDia, flotante: flot, utilizado: alDia + flot,
-    disponible: n('cDisponible') || Math.max(0, (n('cLimite') || 4000) - (alDia + flot)),
-    puntos: n('cPuntos'), dispCuotas: n('cDispCuotas'),
-  };
-  P.D.tarjeta.corte = {
-    fecha: v('cFecha'), saldo: n('cSaldo'), contado: n('cContado'),
-    minimo: n('cMinimo'), pago: v('cPago'),
-  };
-  P.guardarYa(); cerrar(); pintarTodo(); decir('Datos del banco actualizados'); vibrar(10);
+  const t = P.D.tarjeta;
+  /* El ancla: cuánto debía y cuándo. A partir de ahí el saldo de
+     cualquier día sale de los movimientos, así que al volver a
+     copiar el número todo se reajusta solo y un cobro que no se
+     capturó deja de arrastrarse. */
+  t.ancla = {fecha: v('cFecha') || P.hoy(), saldo: n('cSaldo')};
+  t.limite = n('cLimite');
+  const dc = Math.round(n('cDiaCorte'));
+  if(dc >= 1 && dc <= 28) t.diaCorte = dc;
+  t.banco = {fechaPago: v('cPago'), puntos: n('cPuntos'), dispCuotas: n('cDispCuotas')};
+  P.guardarYa(); cerrar(); pintarTodo();
+  decir('Listo: el saldo se calcula desde ahí'); vibrar(10);
 };
 
 $('btnCuotas').onclick = abrirCuotas;

@@ -41,15 +41,17 @@
     <div class="medpie"><span id="medIzq"></span><span id="medDer"></span></div>
   </div>
 
-  <!-- El mes tal como lo cuenta el estado de cuenta. -->
-  <div class="rotulo">EL MES EN TU CUENTA</div>
+  <!-- El dinero propio y el del banco, separados: en la cuenta el
+       dinero ya salió; en la tarjeta todavía se debe. Mezclarlos es
+       lo que hacía que nada cuadrara. Cada renglón se abre. -->
+  <div class="rotulo">TU DINERO <em>el que ya salió</em></div>
   <div class="cuenta" id="resumenCuenta"></div>
+
+  <div class="rotulo">LA TARJETA <em>lo que le debes al banco</em></div>
+  <div class="cuenta" id="resumenTC"></div>
 
   <div class="rotulo">EN QUÉ SE TE VA</div>
   <div class="focos" id="focos"></div>
-
-  <!-- La tarjeta va por su ciclo de corte, no por mes natural. -->
-  <button class="tcLinea" id="tcLinea"></button>
 
   <nav class="salidas">
     <button data-v="movs">Todos los movimientos <em id="salMovs"></em></button>
@@ -151,6 +153,13 @@
 <!-- =================== HOJAS ===================== -->
 <div class="velo" id="velo"></div>
 
+<div class="hoja" id="hDetalle">
+  <div class="asa"></div>
+  <h3 id="detTitulo">Detalle</h3>
+  <div class="sub" id="detSub"></div>
+  <div id="detLista"></div>
+</div>
+
 <div class="hoja" id="hMov">
   <div class="asa"></div>
   <h3 id="hMovTitulo">Movimiento</h3>
@@ -188,20 +197,16 @@
 
 <div class="hoja" id="hCorte">
   <div class="asa"></div>
-  <h3>Lo que dice tu banco</h3>
-  <div class="sub">Cópialo de la app de Promerica. Es la única cifra que Pulso no deduce: sobre esta foto le suma lo que capture después, y al volver a copiarla todo se reajusta solo.</div>
+  <h3>Los datos de tu tarjeta</h3>
+  <div class="sub">Pulso calcula el saldo de la tarjeta sumando y restando los movimientos de tu estado, igual que el banco. Para que empiece a contar desde el número correcto necesita un punto de partida: cuánto debías en una fecha. Lo copias de la app de Promerica una vez y ya.</div>
 
-  <div class="campo"><label>Saldo al día</label><input id="cAlDia" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
-  <div class="campo"><label>Movimientos flotantes</label><input id="cFlotante" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
-  <div class="campo"><label>Crédito disponible</label><input id="cDisponible" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
+  <div class="campo"><label>¿Cuánto debes?</label><input id="cSaldo" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
+  <div class="campo"><label>¿A qué fecha?</label><input id="cFecha" type="date"></div>
+
+  <div class="titulo" style="margin:22px 0 10px"><h2>De la tarjeta</h2></div>
   <div class="campo"><label>Límite de crédito</label><input id="cLimite" class="cif" type="text" inputmode="decimal" placeholder="4000.00"></div>
-
-  <div class="titulo" style="margin:22px 0 10px"><h2>Del estado de cuenta</h2></div>
-  <div class="campo"><label>Fecha de corte</label><input id="cFecha" type="date"></div>
-  <div class="campo"><label>Saldo al corte</label><input id="cSaldo" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
-  <div class="campo"><label>Pago al contado</label><input id="cContado" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
-  <div class="campo"><label>Pago mínimo</label><input id="cMinimo" class="cif" type="text" inputmode="decimal" placeholder="0.00"></div>
-  <div class="campo"><label>Fecha límite de pago</label><input id="cPago" type="date"></div>
+  <div class="campo"><label>Día de corte</label><input id="cDiaCorte" type="text" inputmode="numeric" placeholder="10"></div>
+  <div class="campo"><label>Fecha límite de pago <em style="font-style:normal;color:var(--texto-3)">(si la sabes)</em></label><input id="cPago" type="date"></div>
 
   <div class="titulo" style="margin:22px 0 10px"><h2>Extras</h2></div>
   <div class="campo"><label>Puntos Promerica</label><input id="cPuntos" type="text" inputmode="numeric" placeholder="0"></div>
