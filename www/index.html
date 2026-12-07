@@ -24,21 +24,53 @@
 <!-- ===================== MES ===================== -->
 <section class="vista on" id="v-mes">
 
-  <div class="cabeza">
-    <div class="rotulo" id="mesRotulo">Llevas gastado</div>
-    <div class="monto cif" id="mesTotal">Q 0.00</div>
-    <div class="pie" id="mesPie"></div>
+  <!-- ===== 1. TU DINERO (débito) =====
+       Hoy, la semana y el mes, en una sola mirada. Separado de la
+       tarjeta a propósito: esto ya salió de su cuenta, lo de la
+       tarjeta todavía se debe. Son dos dineros distintos. -->
+  <div class="bloque">
+    <div class="bloque-tope"><h2>Tu dinero</h2><em>débito · ya salió</em></div>
+
+    <div class="cabeza">
+      <div class="rotulo" id="mesRotulo">Llevas gastado este mes</div>
+      <div class="monto cif" id="mesTotal">Q 0.00</div>
+      <div class="pie" id="mesPie"></div>
+    </div>
+
+    <div class="tres">
+      <button class="tramo" data-tramo="hoy">
+        <span class="k">Hoy</span><span class="v cif" id="gHoy">Q 0.00</span><span class="s" id="gHoySub"></span>
+      </button>
+      <button class="tramo" data-tramo="semana">
+        <span class="k">Esta semana</span><span class="v cif" id="gSemana">Q 0.00</span><span class="s" id="gSemanaSub"></span>
+      </button>
+      <button class="tramo" data-tramo="mes">
+        <span class="k">El mes</span><span class="v cif" id="gMes">Q 0.00</span><span class="s" id="gMesSub"></span>
+      </button>
+    </div>
+
+    <!-- La línea de pulso: un trazo por día del mes -->
+    <div class="pulso">
+      <svg id="pulsoSvg" viewBox="0 0 320 92" preserveAspectRatio="none" aria-label="Gasto por día"></svg>
+      <div class="pulso-pie"><span id="pulsoIni"></span><span id="pulsoFin"></span></div>
+      <div class="pulso-leyenda">
+        <span><i style="background:var(--senal)"></i>gasto del día</span>
+        <span><i style="background:var(--trabajo);opacity:.5"></i>oficina</span>
+      </div>
+      <div class="pulso-sel" id="pulsoSel"></div>
+    </div>
   </div>
 
-  <!-- La línea de pulso: un trazo por día del mes -->
-  <div class="pulso">
-    <svg id="pulsoSvg" viewBox="0 0 320 92" preserveAspectRatio="none" aria-label="Gasto por día"></svg>
-    <div class="pulso-pie"><span id="pulsoIni"></span><span id="pulsoFin"></span></div>
-    <div class="pulso-leyenda">
-      <span><i style="background:var(--senal)"></i>gasto del día</span>
-      <span><i style="background:var(--trabajo);opacity:.5"></i>oficina</span>
+  <!-- ===== 2. LA TARJETA (crédito) ===== -->
+  <div class="bloque" id="bloqueTC">
+    <div class="bloque-tope"><h2>La tarjeta</h2><em>crédito · lo debes al banco</em></div>
+    <div class="cabeza">
+      <div class="rotulo">Gastado con la tarjeta</div>
+      <div class="monto cif" id="tcMesGasto">Q 0.00</div>
+      <div class="pie" id="tcMesPie"></div>
     </div>
-    <div class="pulso-sel" id="pulsoSel"></div>
+    <div class="datos" id="tcMesDatos"></div>
+    <div id="tcMesCuotas"></div>
   </div>
 
   <div class="titulo"><h2>En qué se te va</h2><button class="acc" id="verTodasCats">ver todo</button></div>
@@ -46,9 +78,6 @@
 
   <div class="titulo"><h2>El mes en números</h2></div>
   <div class="datos" id="mesDatos"></div>
-
-  <div class="titulo"><h2>Dónde más gastas</h2></div>
-  <div class="cats" id="comerciosLista"></div>
 
   <div id="fijosBloque"></div>
 </section>
@@ -66,6 +95,7 @@
     <button class="opcion" data-f="trabajo">Oficina</button>
   </div>
   <div class="opciones" id="filtroCuenta"></div>
+  <div class="avisoRango oculto" id="avisoRango"></div>
   <div class="titulo"><h2 id="movsTitulo">Movimientos</h2><span class="acc" id="movsCuenta" style="color:var(--texto-3)"></span></div>
   <div id="movsLista"></div>
 </section>
@@ -93,6 +123,9 @@
   <div id="statCtx"></div>
   <div class="titulo"><h2>Qué día gastas más</h2></div>
   <div id="statSemana"></div>
+  <div class="titulo"><h2>Dónde más gastas</h2></div>
+  <div class="cats" id="comerciosLista"></div>
+
   <div class="titulo"><h2>Categorías a lo largo del tiempo</h2></div>
   <div id="statCats"></div>
   <div class="titulo"><h2>Promedios</h2></div>

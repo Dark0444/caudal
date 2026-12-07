@@ -129,8 +129,17 @@ function pintarMes(){
   const c = P.comparar(mesSel);
   const r = c.hoy;
 
-  $('mesRotulo').textContent = r.esMesActual ? 'Llevas gastado' : 'Gastaste';
-  $('mesTotal').textContent = P.fmt(r.total);
+  /* La cifra grande es SOLO el dinero propio. Lo de la tarjeta va
+     en su bloque: sumarlos en un número dice cuánto consumió pero
+     no cuánto salió de su cuenta, que es lo que decide si le
+     alcanza el mes. */
+  const soloDebito = m => m.cuentaId !== P.D.tarjeta.cuentaId;
+  const gastosDebito = P.movsDe(mesSel)
+    .filter(m => P.GASTADO.indexOf(m.tipo) >= 0 && soloDebito(m));
+  const totalDebito = gastosDebito.reduce((a, m) => a + m.monto, 0);
+
+  $('mesRotulo').textContent = r.esMesActual ? 'Llevas gastado este mes' : 'Gastaste ese mes';
+  $('mesTotal').textContent = P.fmt(totalDebito);
 
   const pie = [];
   if(c.pct !== null){
@@ -144,6 +153,8 @@ function pintarMes(){
   if(r.esMesActual) pie.push(`<span style="color:var(--texto-3)">· día ${r.transcurridos} de ${r.dias}</span>`);
   $('mesPie').innerHTML = pie.join('');
 
+  pintarTramos(gastosDebito, r);
+  pintarTarjetaEnMes();
   pintarPulso(r);
   pintarCats(r);
   pintarDatos(r, c);
@@ -373,19 +384,27 @@ function pintarFiltroCuenta(){
 }
 $('filtroCuenta').onclick = e => {
   const b = e.target.closest('[data-c]'); if(!b) return;
-  filtroCuenta = b.dataset.c; pintarFiltroCuenta(); pintarMovs(); vibrar(6);
+  filtroCuenta = b.dataset.c; rangoMovs = null;
+  pintarFiltroCuenta(); pintarMovs(); vibrar(6);
 };
 $('filtroTipo').onclick = e => {
   const b = e.target.closest('[data-f]'); if(!b) return;
-  filtroTipo = b.dataset.f;
+  filtroTipo = b.dataset.f; rangoMovs = null;
   [...$('filtroTipo').children].forEach(x => x.classList.toggle('on', x === b));
   pintarMovs(); vibrar(6);
 };
-$('buscar').oninput = () => pintarMovs();
+$('buscar').oninput = () => { rangoMovs = null; pintarMovs(); };
+
+/* Cuando llega desde un tramo (hoy / esta semana), la lista se
+   acota a esas fechas. Se limpia en cuanto toca otro filtro, para
+   que no quede un recorte invisible que haga creer que faltan
+   movimientos. */
+let rangoMovs = null;
 
 function movsFiltrados(){
   const q = $('buscar').value.trim().toLowerCase();
   return P.movsDe(mesSel).filter(m => {
+    if(rangoMovs && (m.fecha < rangoMovs.desde || m.fecha > rangoMovs.hasta)) return false;
     if(filtroTipo === 'gasto' && P.GASTADO.indexOf(m.tipo) < 0) return false;
     if(filtroTipo === 'ingreso' && m.tipo !== 'ingreso') return false;
     if(filtroTipo === 'pago' && m.tipo !== 'pago' && m.tipo !== 'traslado') return false;
@@ -400,6 +419,19 @@ function movsFiltrados(){
 }
 
 function pintarMovs(){
+  /* Si la lista viene recortada a unas fechas, decirlo y dejar
+     quitarlo: un recorte invisible hace creer que se perdieron
+     movimientos, que es la peor cara que puede poner una app de
+     dinero. */
+  const av = $('avisoRango');
+  if(av){
+    av.classList.toggle('oculto', !rangoMovs);
+    if(rangoMovs){
+      av.innerHTML = `Viendo <b>${esc(String(rangoMovs.nombre).toLowerCase())}</b>` +
+        `<button class="acc" id="quitarRango">ver todo el mes</button>`;
+      $('quitarRango').onclick = () => { rangoMovs = null; pintarMovs(); vibrar(6); };
+    }
+  }
   const arr = movsFiltrados();
   const total = arr.filter(m => P.GASTADO.indexOf(m.tipo) >= 0).reduce((a, m) => a + m.monto, 0);
   $('movsTitulo').textContent = `${arr.length} ${arr.length === 1 ? 'movimiento' : 'movimientos'}`;
@@ -1415,4 +1447,116 @@ async function pedirPermisoAvisos(pedir){
     avisosOk = !!(r && r.concedido && r.activadas);
   }catch(e){ avisosOk = null; }
   return avisosOk;
+}
+
+
+/* ---------- Hoy · esta semana · el mes ----------
+   Los tres tramos del mismo dinero, del más cercano al más amplio.
+   "Hoy" es lo que de verdad puede cambiar todavía; el mes es el
+   marco. Solo cuenta el débito: lo de la tarjeta va en su bloque.
+   La semana arranca en lunes, que es como la vive él —lunes y
+   viernes sube a la oficina. */
+function lunesDe(iso){
+  const d = new Date(iso + 'T12:00:00');
+  const dow = (d.getDay() + 6) % 7;            // 0 = lunes
+  d.setDate(d.getDate() - dow);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+
+function pintarTramos(gastos, r){
+  const hoy = P.hoy();
+  /* En un mes pasado no existe "hoy": el tramo se ancla al último
+     día con movimiento de ese mes, y se dice cuál es. */
+  const ancla = r.esMesActual ? hoy
+    : (gastos.length ? gastos.map(m => m.fecha).sort().slice(-1)[0] : mesSel + '-01');
+  const lunes = lunesDe(ancla);
+
+  const deDia  = gastos.filter(m => m.fecha === ancla);
+  const deSem  = gastos.filter(m => m.fecha >= lunes && m.fecha <= ancla);
+  const suma   = l => l.reduce((a, m) => a + m.monto, 0);
+  const veces  = n => `${n} ${n === 1 ? 'movimiento' : 'movimientos'}`;
+
+  $('gHoy').textContent = P.fmt(suma(deDia));
+  $('gHoySub').textContent = r.esMesActual
+    ? (deDia.length ? veces(deDia.length) : 'nada todavía')
+    : P.fechaLarga(ancla).split(' ').slice(0, 2).join(' ');
+
+  $('gSemana').textContent = P.fmt(suma(deSem));
+  $('gSemanaSub').textContent = `desde el lunes ${(+lunes.slice(8))}`;
+
+  $('gMes').textContent = P.fmt(suma(gastos));
+  $('gMesSub').textContent = veces(gastos.length);
+
+  /* Guardamos el rango para que tocar un tramo abra justo eso. */
+  $('gHoy').dataset.desde = ancla;    $('gHoy').dataset.hasta = ancla;
+  $('gSemana').dataset.desde = lunes; $('gSemana').dataset.hasta = ancla;
+  $('gMes').dataset.desde = mesSel + '-01';
+  $('gMes').dataset.hasta = mesSel + '-' + String(P.diasDelMes(mesSel)).padStart(2, '0');
+}
+
+/* Tocar un tramo lleva a los movimientos de ese rango. */
+document.querySelector('.tres').onclick = e => {
+  const b = e.target.closest('[data-tramo]'); if(!b) return;
+  const v = b.querySelector('.v');
+  rangoMovs = {desde: v.dataset.desde, hasta: v.dataset.hasta, nombre: b.querySelector('.k').textContent};
+  filtroTipo = 'gasto';
+  irA('movs'); vibrar(8);
+};
+
+/* ---------- La tarjeta, dentro del mes ----------
+   Lo gastado con ella y lo que hay que saber: cuánto debe, cuándo
+   corta, cuándo vence y cómo van las cuotas. Cero no es lo mismo
+   que "no sé": si no hay estado cargado de ese mes, se dice. */
+function pintarTarjetaEnMes(){
+  const t = P.estadoTarjeta();
+  const tcId = P.D.tarjeta.cuentaId;
+  const compras = P.movsDe(mesSel).filter(m => m.tipo === 'gasto' && m.cuentaId === tcId);
+  const hayDelMes = P.movsTarjeta().some(m => m.fecha.slice(0, 7) === mesSel);
+  const dm = f => f ? P.fechaLarga(f).split(' ').slice(0, 2).join(' ') : '';
+
+  /* Sin estado cargado no se sabe: un guion del tamaño del monto
+     parece un error de pintado, así que va en pequeño y apagado. */
+  $('tcMesGasto').textContent = hayDelMes ? P.fmt(compras.reduce((a, m) => a + m.monto, 0)) : 'sin datos';
+  $('tcMesGasto').classList.toggle('nodato', !hayDelMes);
+  const pie = [];
+  if(hayDelMes)
+    pie.push(`<span>${compras.length} ${compras.length === 1 ? 'compra' : 'compras'} en ${P.nombreMesCorto(mesSel)}</span>`);
+  else
+    pie.push(`<span>no has cargado el estado de ${P.nombreMesCorto(mesSel)}</span>`);
+  if(t.anclada){
+    const atrasado = t.diasParaPago !== null && t.diasParaPago < 0;
+    pie.push(t.alCorriente
+      ? '<span class="delta baja">al día</span>'
+      : `<span class="delta sube">${atrasado ? 'se pasó: ' : 'paga '}${P.fmt(t.aPagar)}</span>`);
+  }
+  $('tcMesPie').innerHTML = pie.join('');
+
+  const d = [];
+  d.push(['Debes hoy', t.anclada ? P.fmt(t.estimado) : '—',
+          t.anclada ? 'desde el ' + dm(t.ancla.fecha) : 'falta decirle cuánto debes']);
+  /* Si la fecha de pago ya pasó, decirlo en pasado: "vence el 3"
+     el día 7 suena a que queda tiempo cuando lo que hay es un pago
+     encima. */
+  const vencido = t.diasParaPago !== null && t.diasParaPago < 0;
+  d.push([t.alCorriente ? 'Nada que pagar' : (vencido ? 'Se pasó el pago' : 'A pagar'),
+          t.anclada ? P.fmt(t.aPagar) : '—',
+          t.alCorriente ? 'corta el ' + dm(t.proxCorte)
+            : `${vencido ? 'venció' : 'vence'} el ${dm(t.fechaPago)}${t.pagoEstimado ? ' (estimado)' : ''}`]);
+  if(t.limite > 0)
+    d.push(['Disponible', P.fmt(t.disponible), `de ${P.fmt0(t.limite)}`]);
+  if(t.flotante > 0.004)
+    d.push(['Aún sin cobrar', P.fmt(t.flotante), 'va en la factura siguiente']);
+  $('tcMesDatos').innerHTML = d.map(([k, v, sub]) =>
+    `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${sub || ''}</div></div>`
+  ).join('');
+
+  const vivas = (t.cuotas || []).filter(q => !q.listo);
+  $('tcMesCuotas').innerHTML = !vivas.length ? '' :
+    `<div class="cuotas-mini">` + vivas.map(q => {
+      const pips = Array.from({length: Math.min(q.total, 12)},
+        (_, i) => `<i class="${i < q.pagadas ? 'lleno' : ''}"></i>`).join('');
+      return `<div class="cuota-mini"><b>${esc(q.nombre)}</b>
+        <span class="pips">${pips}</span>
+        <span class="cif">${P.fmt(q.monto)}<em>${q.pagadas} de ${q.total}</em></span></div>`;
+    }).join('') + `</div>`;
 }

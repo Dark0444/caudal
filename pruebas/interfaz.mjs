@@ -670,6 +670,87 @@ await seccion('12. UN COBRO DE WALLET DE PRINCIPIO A FIN', async () => {
   await p.cerrarCtx();
 });
 
+/* ---------- 13. Hoy · esta semana · el mes ----------
+   Los tres tramos del dinero propio. Lo que se puede romper sin
+   que se note: que la tarjeta se cuele en el débito (son dos
+   dineros distintos y sumarlos miente sobre lo que salió de su
+   cuenta), que la semana no arranque en lunes, o que un tramo no
+   sume lo que dice. */
+console.log('\n13. HOY · ESTA SEMANA · EL MES\n');
+await seccion('13. HOY, ESTA SEMANA, EL MES', async () => {
+  const p = await pagina();
+
+  const e = await mirar(p, mes => {
+    const P = window.Pulso;
+    const leer = id => parseFloat(document.getElementById(id).textContent
+                        .replace(/[^0-9.,]/g,'').replace(/,/g,'')) || 0;
+    const tcId = P.D.tarjeta.cuentaId;
+    const gastos = P.movsDe(mes).filter(m =>
+      P.GASTADO.indexOf(m.tipo) >= 0 && m.cuentaId !== tcId);
+    const conTC = P.movsDe(mes).filter(m => P.GASTADO.indexOf(m.tipo) >= 0);
+    const ancla = document.getElementById('gHoy').dataset.hasta;
+    const lunes = document.getElementById('gSemana').dataset.desde;
+    const suma = l => Math.round(l.reduce((a, m) => a + m.monto, 0) * 100) / 100;
+    return {
+      mesPantalla: leer('gMes'), mesReal: suma(gastos), conTC: suma(conTC),
+      granPantalla: leer('mesTotal'),
+      hoyPantalla: leer('gHoy'),
+      hoyReal: suma(gastos.filter(m => m.fecha === ancla)),
+      semPantalla: leer('gSemana'),
+      semReal: suma(gastos.filter(m => m.fecha >= lunes && m.fecha <= ancla)),
+      lunes, diaSemanaDeLunes: new Date(lunes + 'T12:00:00').getDay(),
+      hayTC: P.movsDe(mes).some(m => m.cuentaId === tcId),
+    };
+  }, p.mesProbado);
+
+  ok(Math.abs(e.mesPantalla - e.mesReal) < 0.02, 'el tramo del mes suma lo que hay',
+     `${e.mesPantalla} vs ${e.mesReal}`);
+  ok(Math.abs(e.hoyPantalla - e.hoyReal) < 0.02, 'el de hoy también', e.hoyPantalla);
+  ok(Math.abs(e.semPantalla - e.semReal) < 0.02, 'y el de la semana', e.semPantalla);
+  ok(e.diaSemanaDeLunes === 1, 'la semana arranca en lunes, como la vive él',
+     'arranca en día ' + e.diaSemanaDeLunes);
+  ok(e.hoyPantalla <= e.semPantalla + 0.02 && e.semPantalla <= e.mesPantalla + 0.02,
+     'hoy cabe en la semana y la semana en el mes',
+     `${e.hoyPantalla} ≤ ${e.semPantalla} ≤ ${e.mesPantalla}`);
+  ok(Math.abs(e.granPantalla - e.mesReal) < 0.02,
+     'la cifra grande es la del débito, no la de todo junto',
+     `${e.granPantalla} (con tarjeta sería ${e.conTC})`);
+  if(e.hayTC)
+    ok(e.mesReal < e.conTC, 'y de verdad deja la tarjeta fuera',
+       `${e.mesReal} < ${e.conTC}`);
+
+  /* Tocar un tramo acota la lista, y se puede deshacer. */
+  await clic(p, '.tramo[data-tramo="semana"]', 700);
+  const tras = await mirar(p, () => ({
+    vista: (document.querySelector('.vista.on') || {}).id,
+    aviso: !document.getElementById('avisoRango').classList.contains('oculto'),
+    filas: document.querySelectorAll('#movsLista .mov').length,
+  }));
+  ok(tras.vista === 'v-movs', 'tocar un tramo abre sus movimientos', tras.vista);
+  ok(tras.aviso, 'y avisa de que la lista va recortada, para no creer que faltan');
+  await clic(p, '#quitarRango', 600);
+  const vuelta = await mirar(p, () => ({
+    aviso: !document.getElementById('avisoRango').classList.contains('oculto'),
+    filas: document.querySelectorAll('#movsLista .mov').length,
+  }));
+  ok(!vuelta.aviso && vuelta.filas >= tras.filas, 'y se puede volver a ver el mes entero',
+     `${tras.filas} → ${vuelta.filas}`);
+
+  /* Lo que pidió quitar de la principal. */
+  await clic(p, '.barra [data-v="mes"]', 600);
+  const fuera = await mirar(p, () => {
+    const v = document.getElementById('v-mes');
+    return {comercios: v.contains(document.getElementById('comerciosLista')),
+            enStats: document.getElementById('v-stats')
+                      .contains(document.getElementById('comerciosLista'))};
+  });
+  ok(!fuera.comercios, '"Dónde más gastas" ya no está en la principal');
+  ok(fuera.enStats, 'pero no se perdió: vive en Estadísticas');
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
 console.log(`\n${'='.repeat(52)}\n${hechas} comprobaciones · ${fallos} fallo(s)\n`);
 await nav.close();
 process.exit(fallos ? 1 : 0);

@@ -361,3 +361,57 @@ label.boton{cursor:pointer}
 /* Filas sin marca a la izquierda: dos columnas, o el nombre se mete
    en la columna del icono y se corta a cuatro letras. */
 .cat-fila.sinico{grid-template-columns:1fr auto}
+
+/* ==========================================================
+   LOS DOS DINEROS
+   Lo de la cuenta ya salió; lo de la tarjeta todavía se debe. Son
+   cosas distintas y por eso van en bloques distintos, cada uno con
+   su propio encabezado, en vez de sumarse en una sola cifra.
+   ========================================================== */
+.bloque{
+  background:var(--sup);border:1px solid var(--linea);
+  border-radius:var(--r-g);padding:16px 16px 14px;margin-bottom:12px;
+}
+.bloque-tope{display:flex;align-items:baseline;gap:9px;margin-bottom:4px}
+.bloque-tope h2{
+  font-family:'Archivo',Manrope,system-ui,sans-serif;
+  font-size:13px;font-weight:700;letter-spacing:-.01em;
+}
+.bloque-tope em{
+  font-style:normal;font-size:10.5px;color:var(--texto-3);font-weight:400;
+  margin-left:auto;text-align:right;
+}
+.bloque .cabeza{padding:2px 0 0}
+.bloque .pulso{margin-top:16px}
+
+/* Hoy · esta semana · el mes. Tres tramos del mismo dinero, del
+   más cercano al más amplio, para que se lea de izquierda a
+   derecha como un zoom hacia atrás. */
+.tres{
+  display:grid;grid-template-columns:repeat(3,1fr);
+  margin-top:16px;border-top:1px solid var(--linea);
+}
+.tramo{
+  text-align:left;padding:12px 0 2px;min-width:0;
+  transition:opacity .15s;
+}
+.tramo:active{opacity:.6}
+.tramo + .tramo{border-left:1px solid var(--linea);padding-left:10px}
+.tramo .k{display:block;font-size:10.5px;color:var(--texto-2);font-weight:500}
+/* Tres columnas en una pantalla de 320px dejan unos 88px por
+   tramo: con 17px fijos, "Q 1,234.56" se sale. El tamaño se ajusta
+   al ancho real y nunca se corta una cifra. */
+.tramo .v{
+  display:block;font-weight:700;margin-top:3px;
+  font-size:clamp(13px, 4.3vw, 17px);
+  letter-spacing:-.03em;white-space:nowrap;
+}
+.tramo .s{display:block;font-size:10px;color:var(--texto-3);margin-top:2px}
+/* El tramo del mes es el que manda: va en el color de la app. */
+.tramo[data-tramo="mes"] .v{color:var(--senal)}
+
+/* "sin datos" donde iría un monto: no es una cifra, así que no se
+   pinta como una. Un guion del tamaño del monto parece un fallo. */
+.monto.nodato{
+  font-size:19px;font-weight:500;color:var(--texto-3);letter-spacing:0;
+}
