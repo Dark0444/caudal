@@ -415,3 +415,33 @@ label.boton{cursor:pointer}
 .monto.nodato{
   font-size:19px;font-weight:500;color:var(--texto-3);letter-spacing:0;
 }
+
+/* Las cuotas, compactas, dentro del bloque de la tarjeta.
+   Sin estas reglas la fila no es flex y el nombre, los puntitos y
+   el monto se pegan en una sola línea de texto: "La Curacao
+   Q 666.674 de 6". */
+.cuotas-mini{margin-top:12px;padding-top:11px;border-top:1px solid var(--linea)}
+.cuota-mini{display:flex;align-items:center;gap:12px;padding:7px 0}
+.cuota-mini b{flex:1;font-size:13px;font-weight:500;min-width:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cuota-mini .cif{flex:none;text-align:right;font-size:13px;font-weight:700}
+.cuota-mini .cif em{display:block;font-style:normal;font-size:10px;
+  color:var(--texto-3);font-weight:400;margin-top:1px}
+
+/* Puntitos: las cuotas se cuentan, no se miden. */
+.pips{display:flex;gap:4px;margin-top:6px}
+.pips i{flex:1;height:5px;border-radius:3px;background:var(--linea);max-width:30px}
+.pips i.lleno{background:var(--senal)}
+.cuota-mini .pips{flex:0 0 84px;margin-top:0}
+.cuota-mini .pips i{height:4px;max-width:none}
+
+/* Cuando la lista de movimientos viene recortada a unas fechas, se
+   dice y se puede quitar: un recorte invisible hace creer que se
+   perdieron movimientos. */
+.avisoRango{
+  margin:10px 0 2px;padding:9px 13px;border-radius:var(--r-m);
+  background:var(--sup-2);font-size:12.5px;color:var(--texto-2);
+  display:flex;align-items:center;gap:9px;flex-wrap:wrap;
+}
+.avisoRango b{color:var(--texto);font-weight:600}
+.avisoRango .acc{margin-left:auto;color:var(--senal);font-weight:600;font-size:12.5px}

@@ -1532,23 +1532,37 @@ function pintarTarjetaEnMes(){
   $('tcMesPie').innerHTML = pie.join('');
 
   const d = [];
-  d.push(['Debes hoy', t.anclada ? P.fmt(t.estimado) : '—',
-          t.anclada ? 'desde el ' + dm(t.ancla.fecha) : 'falta decirle cuánto debes']);
-  /* Si la fecha de pago ya pasó, decirlo en pasado: "vence el 3"
-     el día 7 suena a que queda tiempo cuando lo que hay es un pago
-     encima. */
-  const vencido = t.diasParaPago !== null && t.diasParaPago < 0;
-  d.push([t.alCorriente ? 'Nada que pagar' : (vencido ? 'Se pasó el pago' : 'A pagar'),
-          t.anclada ? P.fmt(t.aPagar) : '—',
-          t.alCorriente ? 'corta el ' + dm(t.proxCorte)
-            : `${vencido ? 'venció' : 'vence'} el ${dm(t.fechaPago)}${t.pagoEstimado ? ' (estimado)' : ''}`]);
-  if(t.limite > 0)
-    d.push(['Disponible', P.fmt(t.disponible), `de ${P.fmt0(t.limite)}`]);
-  if(t.flotante > 0.004)
-    d.push(['Aún sin cobrar', P.fmt(t.flotante), 'va en la factura siguiente']);
+  if(!t.anclada){
+    /* Sin ancla no se sabe nada del saldo, y entonces tampoco se
+       sabe cuánto queda de límite. Decir "Disponible Q4,000 de
+       Q4,000" junto a "Debes —" es contradictorio: una de las dos
+       está inventada, y es la del disponible. Mejor un solo
+       renglón honesto y el botón para arreglarlo. */
+    d.push(['Falta un dato', '—', 'dile cuánto debes hoy y lo calcula solo']);
+    if(t.limite > 0) d.push(['Límite', P.fmt0(t.limite), 'de la tarjeta']);
+  }else{
+    d.push(['Debes hoy', P.fmt(t.estimado), 'desde el ' + dm(t.ancla.fecha)]);
+    /* Si la fecha de pago ya pasó, decirlo en pasado: "vence el 3"
+       el día 7 suena a que queda tiempo cuando lo que hay es un
+       pago encima. */
+    const vencido = t.diasParaPago !== null && t.diasParaPago < 0;
+    d.push([t.alCorriente ? 'Nada que pagar' : (vencido ? 'Se pasó el pago' : 'A pagar'),
+            P.fmt(t.aPagar),
+            t.alCorriente ? 'corta el ' + dm(t.proxCorte)
+              : `${vencido ? 'venció' : 'vence'} el ${dm(t.fechaPago)}${t.pagoEstimado ? ' (estimado)' : ''}`]);
+    if(t.limite > 0)
+      d.push(['Disponible', P.fmt(t.disponible), `de ${P.fmt0(t.limite)}`]);
+    if(t.flotante > 0.004)
+      d.push(['Aún sin cobrar', P.fmt(t.flotante), 'va en la factura siguiente']);
+  }
+  if(!t.anclada)
+    d.push(['', '<button class="acc" id="tcPonerDatos">poner los datos de la tarjeta</button>', '']);
   $('tcMesDatos').innerHTML = d.map(([k, v, sub]) =>
     `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${sub || ''}</div></div>`
   ).join('');
+
+  const bd = $('tcPonerDatos');
+  if(bd) bd.onclick = abrirCorte;
 
   const vivas = (t.cuotas || []).filter(q => !q.listo);
   $('tcMesCuotas').innerHTML = !vivas.length ? '' :

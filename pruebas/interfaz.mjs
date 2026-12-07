@@ -751,6 +751,84 @@ await seccion('13. HOY, ESTA SEMANA, EL MES', async () => {
   await p.cerrarCtx();
 });
 
+/* ---------- 14. Ninguna clase huérfana ----------
+   La fila de cuotas salió como un churro —"La Curacao Q 666.674 de
+   6"— porque el JS pintaba .cuota-mini y .pips y el CSS no las
+   conocía: el append del CSS iba encadenado con && detrás de un
+   grep que no encontró nada, así que nunca corrió. Nada falla, no
+   hay error en consola, simplemente el bloque se ve roto.
+
+   Esta comprobación es estática y mira el código, no la pantalla:
+   toda clase que el JS escriba en un class="..." tiene que existir
+   en la hoja de estilos. */
+console.log('\n14. NINGUNA CLASE HUÉRFANA\n');
+await seccion('14. NINGUNA CLASE HUÉRFANA', async () => {
+  const css  = fs.readFileSync(path.join(RAIZ, 'www/pulso-base.css'), 'utf8');
+  const app  = fs.readFileSync(path.join(RAIZ, 'www/pulso-app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(RAIZ, 'www/index.html'), 'utf8');
+
+  /* Las que el navegador trae de serie o que solo son banderas que
+     el propio JS consulta, no estilos. */
+  const SIN_ESTILO = new Set(['on', 'oculto', 'lleno', 'sube', 'baja', 'trabajo',
+                              'sinver', 'nodato', 'dudoso', 'nuevo', 'filtros', 'sinico']);
+
+  const enCss = n => new RegExp('\\.' + n.replace(/[-]/g, '\\-') + '(?![\\w-])').test(css);
+  const sueltas = new Set();
+  for(const fuente of [app, html]){
+    for(const m of fuente.matchAll(/class="([^"${}]+)"/g)){
+      for(const n of m[1].trim().split(/\s+/)){
+        if(!n || SIN_ESTILO.has(n)) continue;
+        if(!enCss(n)) sueltas.add(n);
+      }
+    }
+  }
+  ok(sueltas.size === 0,
+     'toda clase que se pinta existe en la hoja de estilos',
+     sueltas.size ? [...sueltas].join(', ') : 'todas');
+
+  /* Y al revés para las que importan: que la fila de cuotas sea de
+     verdad una fila y no un párrafo de texto corrido. */
+  const p = await pagina();
+  const fila = await mirar(p, () => {
+    const P = window.Pulso;
+    P.D.tarjeta.ancla = {fecha: P.hoy(), saldo: 1000};
+    P.D.tarjeta.limite = 4000;
+    P.D.tarjeta.cuotas = [{nombre:'La Curacao', monto:666.67, totalPlan:4000,
+                           pagadas:4, total:6, desde:'2026-08-09'}];
+    window.pintarMes();
+    const f = document.querySelector('#tcMesCuotas .cuota-mini');
+    if(!f) return null;
+    const pips = [...f.querySelectorAll('.pips i')];
+    const alto = pips.length ? pips[0].getBoundingClientRect().height : 0;
+    return {flex: getComputedStyle(f).display, pips: pips.length,
+            llenos: pips.filter(i => i.classList.contains('lleno')).length,
+            alto, texto: f.textContent.replace(/\s+/g, ' ').trim()};
+  });
+  ok(fila && fila.flex === 'flex', 'la fila de una cuota se arma como fila',
+     fila ? fila.flex : 'no se pintó');
+  ok(fila && fila.pips === 6 && fila.llenos === 4,
+     'con un punto por cuota y los pagados marcados',
+     fila ? `${fila.llenos} de ${fila.pips}` : '—');
+  ok(fila && fila.alto >= 3, 'y los puntos se ven, no miden cero',
+     fila ? fila.alto + 'px' : '—');
+
+  /* Sin ancla no puede decir a la vez "no sé lo que debes" y
+     "tienes todo el límite disponible": una de las dos miente. */
+  const sinAncla = await mirar(p, () => {
+    const P = window.Pulso;
+    P.D.tarjeta.ancla = {fecha:'', saldo:0};
+    window.pintarMes();
+    return [...document.querySelectorAll('#tcMesDatos .dato')]
+      .map(d => d.querySelector('.k').textContent.trim());
+  });
+  ok(!sinAncla.includes('Disponible'),
+     'sin saber lo que debes, no inventa un disponible',
+     sinAncla.join(' · '));
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
 console.log(`\n${'='.repeat(52)}\n${hechas} comprobaciones · ${fallos} fallo(s)\n`);
 await nav.close();
 process.exit(fallos ? 1 : 0);
