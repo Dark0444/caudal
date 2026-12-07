@@ -1297,6 +1297,7 @@ function arrancar(){
 
   mesSel = P.mesHoy();
   pintarTodo();
+  pedirPermisoAvisos();
   recogerPendientes(true);
 
   document.addEventListener('visibilitychange', () => {
@@ -1328,10 +1329,19 @@ async function pintarDiagnostico(){
   let r = null;
   try{ r = await N.diagnostico(); }catch(e){ r = null; }
   const acceso = !!(r && r.acceso);
-  el.innerHTML = acceso
-    ? 'Permiso concedido. Esto es lo último que leyó el teléfono:'
-    : '<span style="color:var(--gasto)">Sin permiso para leer notificaciones.</span> '
-      + 'Nada se va a capturar hasta que lo concedas.';
+  /* Dos permisos distintos, y los dos pueden faltar: uno para LEER
+     los avisos del banco y otro para MOSTRARTE los de Pulso. */
+  const mostrar = await pedirPermisoAvisos(false);
+  el.innerHTML =
+    (acceso
+      ? 'Puede leer tus notificaciones. Esto es lo último que leyó:'
+      : '<span style="color:var(--gasto)">Sin permiso para leer notificaciones.</span> '
+        + 'Nada se va a capturar hasta que lo concedas.')
+    + (mostrar === false
+      ? '<br><span style="color:var(--gasto)">Y no puede mostrarte las suyas:</span> '
+        + 'captura el cobro pero no te avisa. '
+        + '<button class="acc" id="ajAvisos" style="color:var(--senal);font-weight:600">activar sus avisos</button>'
+      : mostrar === true ? '<br>Y sí puede avisarte cuando anote un cobro.' : '');
 
   const filas = (r && r.registro) || [];
   const apps  = (r && r.apps) || [];
@@ -1376,9 +1386,33 @@ async function pintarDiagnostico(){
   };
   const bp = $('ajPermiso');
   if(bp) bp.onclick = () => { try{ N.abrirAjustesAcceso(); }catch(e){} };
+  const ba = $('ajAvisos');
+  if(ba) ba.onclick = async () => {
+    const ya = await pedirPermisoAvisos(true);
+    if(ya !== true){ try{ N.abrirAjustesAvisos(); }catch(e){} }
+    pintarDiagnostico();
+  };
   const bl = $('ajLimpiarDiag');
   if(bl) bl.onclick = async () => {
     try{ await N.limpiarDiagnostico(); }catch(e){}
     pintarDiagnostico();
   };
+}
+
+
+/* ---------- Permiso para MOSTRAR notificaciones ----------
+   Es distinto del de leerlas. Desde Android 13 hay que pedirlo en
+   ejecución, y nunca se pedía: estaba declarado en el manifiesto y
+   nada más. Sin él, notify() no hace nada y tampoco falla, así que
+   Pulso capturaba el cobro correctamente y se quedaba mudo —se veía
+   igual que si no hubiera capturado nada. */
+let avisosOk = null;
+async function pedirPermisoAvisos(pedir){
+  const N = nativo();
+  if(!N || !N.permisoAvisos){ avisosOk = null; return null; }
+  try{
+    const r = await N.permisoAvisos({pedir: pedir !== false});
+    avisosOk = !!(r && r.concedido && r.activadas);
+  }catch(e){ avisosOk = null; }
+  return avisosOk;
 }

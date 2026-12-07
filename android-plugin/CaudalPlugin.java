@@ -1,8 +1,11 @@
 package com.caudal.finanzas;
 
+import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.provider.Settings;
 
 import com.getcapacitor.JSArray;
@@ -138,6 +141,54 @@ public class CaudalPlugin extends Plugin {
             if (cn != null && cn.equals(propio)) return true;
         }
         return false;
+    }
+
+    /**
+     * Permiso para MOSTRAR notificaciones (distinto del de LEERLAS).
+     *
+     * Desde Android 13 hay que pedirlo en ejecución. Estaba declarado
+     * en el manifiesto pero nadie lo pedía nunca, así que notify()
+     * no hacía nada —y no da error—: Pulso capturaba el cobro bien y
+     * se quedaba callado. El único archivo que sabía pedirlo era
+     * www/native-bridge.js, que ni siquiera se carga.
+     */
+    @PluginMethod
+    public void permisoAvisos(PluginCall call) {
+        JSObject r = new JSObject();
+        Context ctx = getContext();
+
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        boolean activadas = nm == null || nm.areNotificationsEnabled();
+
+        boolean concedido = true;
+        if (Build.VERSION.SDK_INT >= 33) {
+            concedido = ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                    == PackageManager.PERMISSION_GRANTED;
+            if (!concedido && call.getBoolean("pedir", false) && getActivity() != null) {
+                getActivity().requestPermissions(
+                        new String[]{"android.permission.POST_NOTIFICATIONS"}, 9731);
+            }
+        }
+
+        r.put("concedido", concedido);
+        r.put("activadas", activadas);   // puede estar concedido y aun así apagado en ajustes
+        call.resolve(r);
+    }
+
+    /** Abre los ajustes de notificaciones de Pulso en el teléfono. */
+    @PluginMethod
+    public void abrirAjustesAvisos(PluginCall call) {
+        Context ctx = getContext();
+        Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { ctx.startActivity(i); } catch (Exception e) {
+            Intent f = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(android.net.Uri.parse("package:" + ctx.getPackageName()))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { ctx.startActivity(f); } catch (Exception e2) { }
+        }
+        call.resolve();
     }
 
     @PluginMethod

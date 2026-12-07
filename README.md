@@ -20,7 +20,7 @@ JavaScript. Capacitor lo envuelve en una app Android nativa.
 
 ```
 www/index.html         la app completa (interfaz + lógica)
-www/native-bridge.js   el puente con Android: notificaciones, archivos, vibración
+android-plugin/           el puente con Android: lee los avisos del banco, muestra los de Pulso
 www/manifest.json      para usarla también como PWA desde el navegador
 capacitor.config.json  nombre, identificador y ajustes del contenedor
 scripts/vendor.js      copia SheetJS y las fuentes para que funcione sin internet

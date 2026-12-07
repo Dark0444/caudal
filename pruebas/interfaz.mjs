@@ -633,6 +633,32 @@ await seccion('12. UN COBRO DE WALLET DE PRINCIPIO A FIN', async () => {
      'y la app lo dice con nombre y monto, en vez de callárselo',
      r.anuncio || '(no dijo nada)');
 
+  /* El permiso para MOSTRAR notificaciones se pide al arrancar. No
+     se pedía nunca: estaba en el manifiesto y nada más, así que en
+     Android 13+ notify() no hacía nada y Pulso capturaba el cobro
+     en silencio. Se veía igual que no capturar. */
+  const perm = await mirar(p, () => ({
+    hayFuncion: typeof window.pedirPermisoAvisos === 'function',
+    bridgeMuerto: !document.querySelector('script[src*="native-bridge"]'),
+  }));
+  ok(perm.hayFuncion, 'la app sabe pedir el permiso de mostrar notificaciones');
+  ok(perm.bridgeMuerto, 'y no queda cargado el puente viejo que nadie usaba');
+
+  /* Si el teléfono dice que no, hay que decírselo: capturar sin
+     avisar se ve exactamente igual que no capturar. */
+  await mirar(p, () => {
+    window.Capacitor = {Plugins: {CaudalNativo: {
+      diagnostico: async () => ({acceso: true, cola: [], apps: [], registro: []}),
+      permisoAvisos: async () => ({concedido: false, activadas: true}),
+    }}};
+  });
+  await clic(p, '#btnAjustes', 800);          // el diagnóstico se pinta al abrirlo
+  const dicho = await mirar(p, () => (document.getElementById('ajLector') || {}).textContent || '');
+  await atrasGesto(p);
+  ok(/no puede mostrarte/i.test(dicho),
+     'y si no puede avisar, Ajustes lo dice en vez de callarlo',
+     dicho.trim().slice(0, 60) || '(nada)');
+
   /* Y que de verdad se vea en la lista del mes. */
   await irAVistaMovs(p);
   const visible = await mirar(p, () =>
