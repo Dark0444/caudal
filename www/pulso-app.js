@@ -7,12 +7,8 @@ const P = window.Pulso;
 const $ = x => document.getElementById(x);
 const vibrar = ms => { try{ navigator.vibrate && navigator.vibrate(ms); }catch(e){} };
 
-/* `var` y no `let` a propósito: así el mes y la vista quedan
-   visibles en window y la batería de pruebas puede leerlos para
-   comprobar en qué estado está la app, sin que la app tenga que
-   exponer un gancho de pruebas que luego viaja dentro del APK. */
-var mesSel = P.mesHoy();
-var vistaSel = 'hoy';
+let mesSel = P.mesHoy();
+let vistaSel = 'mes';
 let diaSel = null;          // día tocado en la línea de pulso
 let filtroTipo = 'todos';
 let filtroCuenta = '';
@@ -98,317 +94,62 @@ $('velo').onclick = cerrar;
    CABECERA Y MESES
    ========================================================== */
 function pintarCabecera(){
+  const h = new Date();
+  const hr = h.getHours();
+  const saludo = hr < 12 ? 'Buenos días' : hr < 19 ? 'Buenas tardes' : 'Buenas noches';
+  $('saludo').childNodes[0].nodeValue = saludo;
+  $('subSaludo').textContent = `${P.fechaLarga(P.hoy())} · ${P.nombreMes(P.mesHoy())}`;
+
   const n = P.sinVer().length;
   $('pendPunto').textContent = n > 9 ? '9+' : n;
   $('pendPunto').classList.toggle('oculto', n === 0);
 }
 
-/* El mes se cambia con dos flechas, no con una tira de pastillas:
-   casi siempre mira el mes en curso o el anterior, y una fila de
-   catorce botones para eso es ruido. */
-function mesesDisponibles(){
-  const conDatos = P.mesesConDatos();
-  return [...new Set([P.mesHoy(), ...conDatos])].sort();
-}
 function pintarMeses(){
-  const l = mesesDisponibles();
-  if(l.indexOf(mesSel) < 0) mesSel = l[l.length - 1];
-  const i = l.indexOf(mesSel);
-  $('mesNombre').textContent = P.nombreMes(mesSel);
-  $('mesAtras').disabled = i <= 0;
-  $('mesAdelante').disabled = i >= l.length - 1;
+  /* Siempre se ofrece el mes en curso, aunque todavía no tenga
+     nada: es el que va a mirar al abrir la app. */
+  const conDatos = P.mesesConDatos();
+  const lista = [...new Set([P.mesHoy(), ...conDatos])].sort().reverse().slice(0, 14);
+  if(lista.indexOf(mesSel) < 0) mesSel = lista[0];
+  $('meses').innerHTML = lista.map(m =>
+    `<button class="mes-chip${m === mesSel ? ' on' : ''}" data-m="${m}">${P.nombreMesCorto(m)}</button>`
+  ).join('');
 }
-function moverMes(paso){
-  const l = mesesDisponibles(), i = l.indexOf(mesSel) + paso;
-  if(i < 0 || i >= l.length) return;
-  mesSel = l[i]; diaSel = null;
+$('meses').onclick = e => {
+  const b = e.target.closest('[data-m]');
+  if(!b) return;
+  mesSel = b.dataset.m; diaSel = null;
   pintarMeses(); pintarTodo(); vibrar(8);
-}
-$('mesAtras').onclick = () => moverMes(-1);
-$('mesAdelante').onclick = () => moverMes(1);
+};
 
 /* ==========================================================
-   LA PANTALLA ÚNICA
-
-   Abre con una palabra y una frase: la respuesta antes que los
-   datos. Debajo, el mes contado como lo cuenta su estado de
-   cuenta —entró, gastado, enviado, pago a la tarjeta—, porque es
-   el modelo que él ya tiene en la cabeza y el que manda.
+   VISTA: MES
    ========================================================== */
-
-/* Lo normal: cuánto llevaba gastado a estas alturas en los meses
-   anteriores. La mediana de hasta tres, no el promedio: un mes raro
-   —el de la tele a cuotas— no debe mover la vara. */
-function gastoNormalAlDia(mes, dia){
-  const previos = P.mesesConDatos().filter(m => m < mes).sort().slice(-3);
-  const puntos = previos.map(m => {
-    const r = P.resumenMes(m);
-    return r.porDia.slice(0, dia).reduce((a, b) => a + b, 0);
-  }).filter(v => v > 0);
-  if(!puntos.length) return null;
-  puntos.sort((a, b) => a - b);
-  const i = Math.floor(puntos.length / 2);
-  return puntos.length % 2 ? puntos[i] : (puntos[i - 1] + puntos[i]) / 2;
-}
-
 function pintarMes(){
   const c = P.comparar(mesSel);
   const r = c.hoy;
-  const normal = gastoNormalAlDia(mesSel, r.transcurridos);
 
-  /* ---- El veredicto ---- */
-  let estado = 'nada', palabra = 'sin datos', eti = '';
-  if(r.total <= 0 && r.totalIngresos <= 0){
-    palabra = 'vacío';
-    eti = r.esMesActual ? 'Este mes va' : 'Ese mes quedó';
-  }else if(normal === null){
-    estado = 'nada'; palabra = 'nuevo'; eti = 'Este mes es';
-  }else{
-    const razon = r.total / normal;
-    estado  = razon <= 0.92 ? 'bien' : razon <= 1.12 ? 'justo' : 'caro';
-    palabra = estado;
-    eti = r.esMesActual ? 'Vas' : 'Fuiste';
+  $('mesRotulo').textContent = r.esMesActual ? 'Llevas gastado' : 'Gastaste';
+  $('mesTotal').textContent = P.fmt(r.total);
+
+  const pie = [];
+  if(c.pct !== null){
+    const sube = c.dif > 0;
+    const señal = sube ? '↑' : '↓';
+    pie.push(`<span class="delta ${sube ? 'sube' : 'baja'}">${señal} ${Math.abs(c.pct).toFixed(0)}%</span>`);
+    pie.push(`<span>${c.parcial ? 'que a estas alturas del mes pasado' : 'que el mes pasado'}</span>`);
+  }else if(r.total > 0){
+    pie.push('<span>no hay mes anterior con qué comparar</span>');
   }
-  document.body.dataset.va = estado;
-  $('vEti').textContent = eti;
-  $('vPalabra').textContent = palabra;
+  if(r.esMesActual) pie.push(`<span style="color:var(--texto-3)">· día ${r.transcurridos} de ${r.dias}</span>`);
+  $('mesPie').innerHTML = pie.join('');
 
-  /* ---- La frase ---- */
-  const q = v => `<span class="q">${P.fmt(v)}</span>`;
-  const f = [];
-  if(r.total > 0 || r.totalIngresos > 0){
-    /* Dos frases cortas y se acabó. La comparación contra el mes
-       pasado y el reparto por rubro están más abajo o detrás de un
-       toque: si todo se dice aquí, no se lee nada. */
-    const dias = `${r.transcurridos} ${r.transcurridos === 1 ? 'día' : 'días'}`;
-    if(normal === null){
-      f.push(r.esMesActual ? `Llevas ${q(r.total)} en ${dias}.`
-                           : `Gastaste ${q(r.total)}.`);
-    }else{
-      const d = r.total - normal;
-      const igual = Math.abs(d) < normal * 0.05;
-      f.push(r.esMesActual
-        ? (igual ? `Llevas ${q(r.total)} en ${dias}, justo lo de siempre a estas alturas.`
-                 : `Llevas ${q(r.total)} en ${dias}, ${q(Math.abs(d))} <b>${d > 0 ? 'más' : 'menos'}</b> de lo normal.`)
-        : (igual ? `Gastaste ${q(r.total)}, lo de siempre.`
-                 : `Gastaste ${q(r.total)}, ${q(Math.abs(d))} <b>${d > 0 ? 'más' : 'menos'}</b> de lo normal.`));
-    }
-    if(r.esMesActual && r.transcurridos >= 3 && r.proyeccion > 0)
-      f.push(`A este ritmo cierras en ${q(r.proyeccion)}.`);
-  }else{
-    f.push(r.esMesActual ? 'Todavía no se ha movido nada este mes.'
-                         : 'No hay movimientos registrados en ese mes.');
-  }
-  $('vFrase').innerHTML = f.join(' ');
-
-  /* ---- El medidor ---- */
-  pintarMedidor(r, normal);
-
-  /* ---- El mes como lo cuenta el banco ---- */
-  pintarResumenCuenta(r);
-  pintarFocos(r);
-  $('salMovs').textContent = `${r.cuantos + r.cuantosIngresos}`;
-
+  pintarPulso(r);
   pintarCats(r);
   pintarDatos(r, c);
   pintarComercios(r);
   pintarFijos();
 }
-
-/* El medidor. Una pista con lo que llevas y una muesca donde sueles
-   ir a estas alturas: si el relleno no llega a la muesca, va bien.
-   La escala se estira para que la muesca caiga siempre al 60%, y
-   así dos meses distintos se leen igual. */
-function pintarMedidor(r, normal){
-  const tope = normal !== null ? Math.max(normal / 0.6, r.total * 1.08) : Math.max(r.total, 1);
-  const pct = v => Math.max(0, Math.min(100, v / tope * 100));
-  $('medFill').style.width = pct(r.total).toFixed(1) + '%';
-  const tick = $('medTick');
-  if(normal === null){
-    tick.style.display = 'none';
-    $('medIzq').innerHTML = `llevas <b>${P.fmt(r.total)}</b>`;
-    $('medDer').textContent = 'sin meses anteriores con qué comparar';
-  }else{
-    tick.style.display = '';
-    tick.style.left = pct(normal).toFixed(1) + '%';
-    $('medIzq').innerHTML = `llevas <b>${P.fmt(r.total)}</b>`;
-    $('medDer').innerHTML = `lo normal <b>${P.fmt(normal)}</b>`;
-  }
-}
-
-/* El mes con las palabras del estado de cuenta. El banco separa el
-   dinero en cuatro cosas distintas y conviene no mezclarlas: un
-   pago a la tarjeta sale de la cuenta pero no es un gasto —el gasto
-   ya ocurrió cuando compró—, y una transferencia a un tercero
-   tampoco es consumo suyo. Mezclarlas es lo que hacía que nunca
-   cuadrara con el banco. */
-function pintarResumenCuenta(r){
-  const tcId = P.D.tarjeta.cuentaId;
-  const enCuenta = m => m.cuentaId !== tcId;
-
-  /* --- Tu dinero: lo que ya salió de la cuenta --- */
-  const gastoCuenta = P.movsDe(mesSel)
-    .filter(m => P.GASTADO.indexOf(m.tipo) >= 0 && enCuenta(m));
-  const filas = [
-    ['Entró',  r.totalIngresos, `${r.cuantosIngresos} ${r.cuantosIngresos === 1 ? 'depósito' : 'depósitos'}`,
-     'var(--pago)', 'ingreso'],
-    ['Gastado', gastoCuenta.reduce((a, m) => a + m.monto, 0),
-     'compras y cajero, con tu dinero', 'var(--senal)', 'gastoCuenta'],
-    ['Enviado', r.totalEnvios, 'transferencias a terceros', 'var(--texto-2)', 'envio'],
-    ['Pagado a la tarjeta', r.totalPagos, 'no es gasto: ya lo era al comprar', 'var(--texto-2)', 'pago'],
-  ];
-  const cierre = r.totalIngresos > 0
-    ? `<div class="cfila cierre"><b>${r.queda >= 0 ? 'Te quedó' : 'Te faltó'}</b>
-         <span class="cif" style="color:${r.queda >= 0 ? 'var(--pago)' : 'var(--caro)'}">${P.fmt(Math.abs(r.queda))}</span></div>`
-    : '';
-  $('resumenCuenta').innerHTML = filas.map(([k, v, s2, col, que]) =>
-    renglon(k, v, s2, col, que, cuantos(que))).join('') + cierre;
-
-  /* --- La tarjeta: lo que todavía le debe al banco --- */
-  pintarResumenTC(r);
-}
-
-/* Cuántos movimientos hay detrás de cada renglón, para que se note
-   que se puede abrir y cuánto hay dentro. */
-function movsDeRenglon(que){
-  const tcId = P.D.tarjeta.cuentaId;
-  const mm = P.movsDe(mesSel);
-  if(que === 'ingreso')     return mm.filter(m => m.tipo === 'ingreso');
-  if(que === 'envio')       return mm.filter(m => m.tipo === 'envio');
-  if(que === 'pago')        return mm.filter(m => m.tipo === 'pago');
-  if(que === 'gastoCuenta') return mm.filter(m => P.GASTADO.indexOf(m.tipo) >= 0 && m.cuentaId !== tcId);
-  if(que === 'gastoTC')     return mm.filter(m => m.tipo === 'gasto' && m.cuentaId === tcId);
-  if(que === 'tcTodo')      return P.movsTarjeta();
-  return [];
-}
-const cuantos = que => movsDeRenglon(que).length;
-
-/* Un renglón del resumen. Si hay movimientos detrás, se abre. */
-function renglon(k, v, sub, color, que, n, extra){
-  const abrible = n > 0;
-  return `<${abrible ? 'button' : 'div'} class="cfila${abrible ? ' abrible' : ''}"${
-      abrible ? ` data-det="${que}" data-t="${esc(k)}"` : ''}>
-    <b>${k}<em>${sub}</em></b>
-    <span class="cif" style="color:${color}">${v === null ? '—' : P.fmt(v)}</span>
-    ${abrible ? `<i class="cuenta-n">${n}</i>` : (extra ? `<i class="cuenta-n vacia">${extra}</i>` : '')}
-  </${abrible ? 'button' : 'div'}>`;
-}
-
-/* La tarjeta no es dinero suyo: es dinero del banco. Por eso va en
-   su propio bloque y con sus propias fechas —el ciclo de corte—, no
-   con el mes natural. */
-function pintarResumenTC(r){
-  const t = P.estadoTarjeta();
-  const dm = f => { const [, , d] = f.split('-'); return `${+d} ${P.nombreMesCorto(f.slice(0,7))}`; };
-  const gTC = movsDeRenglon('gastoTC');
-  const gastadoTC = gTC.reduce((a, m) => a + m.monto, 0);
-
-  /* Cero no es lo mismo que "no sé". Si no hay ningún movimiento de
-     la tarjeta en el mes, decirlo: callarlo y pintar Q0.00 es lo que
-     hacía creer que la app estaba rota. */
-  const hayDelMes = gTC.length > 0 ||
-    P.movsTarjeta().some(m => m.fecha.slice(0,7) === mesSel);
-  const aviso = !t.anclada
-    ? `<div class="nota"><b>Falta decirle cuánto debes.</b> Sin eso el saldo de la tarjeta no puede salir de ningún lado.
-       <button class="acc" id="ponerTC">poner los datos de la tarjeta</button></div>`
-    : !hayDelMes
-    ? `<div class="nota">No has cargado el estado de la Visa de ${P.nombreMes(mesSel)}, así que lo gastado con la tarjeta este mes no se puede saber.
-       <button class="acc" id="ponerTC">datos de la tarjeta</button></div>`
-    : '';
-
-  const filas = [
-    renglon('Gastado con la tarjeta', hayDelMes ? gastadoTC : null,
-            hayDelMes ? `${gTC.length} ${gTC.length === 1 ? 'compra' : 'compras'} en ${P.nombreMesCorto(mesSel)}`
-                      : 'sin estado cargado de este mes',
-            'var(--senal)', 'gastoTC', hayDelMes ? gTC.length : 0, 'sin datos'),
-    renglon('Debes hoy', t.anclada || t.estimado > 0 ? t.estimado : null,
-            t.anclada ? `anclado a lo que debías el ${dm(t.ancla.fecha)}` : 'sin punto de partida',
-            'var(--texto)', '', 0, t.anclada ? '' : '—'),
-    renglon(t.alCorriente ? 'Nada que pagar' : 'A pagar', t.aPagar,
-            t.alCorriente
-              ? `el próximo corte es el ${dm(t.proxCorte)}`
-              : `del corte del ${dm(t.ultCorte)} · vence el ${dm(t.fechaPago)}${t.pagoEstimado ? ' (estimado)' : ''}`,
-            t.alCorriente ? 'var(--pago)' : 'var(--caro)', '', 0),
-  ];
-  if(t.flotante > 0.004)
-    filas.push(renglon('Aún sin cobrar', t.flotante,
-      `comprado después del corte: cae en la factura siguiente`, 'var(--texto-2)', '', 0));
-  if(t.limite > 0)
-    filas.push(renglon('Disponible', t.disponible,
-      `de ${P.fmt0(t.limite)} de límite`, 'var(--texto-2)', '', 0));
-
-  const vivas = (t.cuotas || []).filter(q => !q.listo);
-  const cuotas = !vivas.length ? '' : `<div class="cuotas-mini">` + vivas.map(q => {
-    const pips = Array.from({length: Math.min(q.total, 12)},
-      (_, i) => `<i class="${i < q.pagadas ? 'lleno' : ''}"></i>`).join('');
-    return `<div class="cuota-mini"><b>${esc(q.nombre)}</b>
-      <span class="pips">${pips}</span>
-      <span class="cif">${P.fmt(q.monto)}<em>${q.pagadas} de ${q.total}</em></span></div>`;
-  }).join('') + `<button class="acc" id="verCuotas">gestionar cuotas</button></div>`;
-
-  $('resumenTC').innerHTML = aviso + filas.join('') + cuotas;
-  const bp = $('ponerTC'); if(bp) bp.onclick = abrirCorte;
-  const bc = $('verCuotas'); if(bc) bc.onclick = abrirCuotas;
-}
-
-/* Abrir un renglón: la lista de lo que hay detrás, con fechas. Es
-   lo que faltaba — decía "Entró Q10,380" y no había forma de ver
-   de dónde salió. */
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-det]'); if(!b) return;
-  abrirDetalle(b.dataset.t, movsDeRenglon(b.dataset.det));
-});
-function abrirDetalle(titulo, movs){
-  const l = movs.slice().sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0);
-  const suma = l.reduce((a, m) => a + m.monto, 0);
-  $('detTitulo').textContent = titulo;
-  $('detSub').textContent = `${l.length} ${l.length === 1 ? 'movimiento' : 'movimientos'} · ${P.fmt(suma)} en ${P.nombreMes(mesSel)}`;
-  $('detLista').innerHTML = !l.length
-    ? '<div class="vacio">Nada aquí todavía.</div>'
-    : l.map(m => fila(m, true)).join('');
-  abrir('hDetalle');
-  vibrar(8);
-}
-
-/* Los tres rubros que de verdad mueven el mes, con una línea que
-   dice algo que no se ve en el número: si se concentra en los días
-   de oficina, o dónde fue lo más caro. */
-function pintarFocos(r){
-  const movs = P.movsDe(mesSel).filter(m => P.GASTADO.indexOf(m.tipo) >= 0);
-  const top = Object.entries(r.porCat).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  if(!top.length){
-    $('focos').innerHTML = '<div class="vacio">Nada gastado todavía.</div>';
-    return;
-  }
-  const mayor = top[0][1];
-  $('focos').innerHTML = top.map(([k, v]) => {
-    const cat = P.CATS[k] || {n: k, g: '•', c: 'var(--texto-2)'};
-    const dentro = movs.filter(m => m.cat === k);
-    const enOficina = dentro.filter(m => P.esDiaOficina(m.fecha)).reduce((a, m) => a + m.monto, 0);
-    const caro = dentro.slice().sort((a, b) => b.monto - a.monto)[0];
-    let nota;
-    if(v > 0 && enOficina / v >= 0.6) nota = `casi todo en días de oficina`;
-    else if(caro) nota = `${dentro.length} ${dentro.length === 1 ? 'vez' : 'veces'} · lo más caro, ${P.limpiarComercio(caro.comercio || '')} ${P.fmt(caro.monto)}`;
-    else nota = `${dentro.length} ${dentro.length === 1 ? 'vez' : 'veces'}`;
-    return `<button class="foco" data-cat="${k}">
-      <span class="ico">${cat.g || '•'}</span>
-      <span class="txt"><b>${cat.n}</b><span>${esc(nota)}</span></span>
-      <span class="mon cif">${P.fmt(v)}<em>${r.total > 0 ? (v / r.total * 100).toFixed(0) + '% del mes' : ''}</em></span>
-      <span class="regla"><i style="width:${(v / mayor * 100).toFixed(1)}%;background:${cat.c || 'var(--senal)'}"></i></span>
-    </button>`;
-  }).join('');
-}
-/* Tocar un rubro abre los movimientos ya filtrados por él. Se hace
-   escribiendo en el buscador, que ya sabe filtrar por categoría: un
-   filtro nuevo sería otro estado que mantener sincronizado. */
-$('focos').onclick = e => {
-  const b = e.target.closest('[data-cat]'); if(!b) return;
-  const cat = P.CATS[b.dataset.cat];
-  filtroTipo = 'todos';
-  $('buscar').value = cat ? cat.n : b.dataset.cat;
-  irA('movs'); vibrar(8);
-};
-
 
 /* ---------- La línea de pulso ----------
    Un trazo que recorre el mes: plano los días sin gasto, con
@@ -555,73 +296,32 @@ $('catsLista').onclick = e => {
   pintarMovs();
 };
 
-/* ---------- El mes en números, repartido entre las cartas ----------
-   Antes eran nueve cuadros iguales, uno al lado del otro: todos
-   del mismo tamaño, así que ninguno destacaba y había que leerlos
-   todos para encontrar el que importaba. Ahora cada carta tiene
-   una cifra grande —su respuesta— y debajo los apoyos en chico.
-   No se perdió ningún dato: solo cambió de sitio. */
-const apoyo = (k, v, s, color) =>
-  `<div class="dato"><div class="k">${
-    color ? `<span class="punto-col" style="background:${color}"></span>` : ''}${k}</div>` +
-  `<div class="v cif">${v}</div><div class="s">${s || ''}</div></div>`;
-
-
+/* ---------- El mes en números ---------- */
 function pintarDatos(r, c){
-  /* Todo esto vivía en tarjetas de la pantalla principal y la
-     llenaba de cifras que no hacían falta para decidir nada. Ahora
-     está detrás de "Mes contra mes": sigue completo, pero no le
-     estorba cuando solo quiere saber cómo va. */
-  const pctOfi = r.total > 0 ? (r.trabajo / r.total * 100) : 0;
-  const det = [
-    apoyo('Promedio por día', P.fmt(r.promedio),
-          `${r.transcurridos} ${r.transcurridos === 1 ? 'día' : 'días'}`),
-    r.esMesActual
-      ? apoyo('Va camino a', P.fmt(r.proyeccion), 'si sigues a este ritmo')
-      : apoyo('Movimientos', String(r.cuantos), 'en el mes'),
-    apoyo('Días que gastaste', `${r.diasConGasto} de ${r.transcurridos}`,
-          r.diasConGasto ? `${(r.diasConGasto / Math.max(r.transcurridos,1) * 100).toFixed(0)}% de los días` : ''),
-    apoyo('Día más caro',
+  const d = [];
+  d.push(['Promedio por día', P.fmt(r.promedio), `${r.transcurridos} ${r.transcurridos === 1 ? 'día' : 'días'}`]);
+  if(r.esMesActual) d.push(['Va camino a', P.fmt(r.proyeccion), 'si sigues a este ritmo']);
+  else d.push(['Movimientos', String(r.cuantos), 'en el mes']);
+  d.push(['Días que gastaste', `${r.diasConGasto} de ${r.transcurridos}`,
+          r.diasConGasto ? `${(r.diasConGasto / Math.max(r.transcurridos,1) * 100).toFixed(0)}% de los días` : '']);
+  d.push(['Día más caro',
           r.picoDia ? P.fechaLarga(`${mesSel}-${String(r.picoDia).padStart(2,'0')}`).split(' ').slice(0,2).join(' ') : '—',
-          r.picoDia ? P.fmt(r.picoMonto) : 'sin gastos'),
-    apoyo('De oficina', P.fmt(r.trabajo), r.total > 0 ? `${pctOfi.toFixed(0)}% del mes` : ''),
-    apoyo('De descanso', P.fmt(r.personal), r.total > 0 ? `${(100 - pctOfi).toFixed(0)}% del mes` : ''),
-  ];
-  $('mesDetalle').innerHTML = det.join('');
-
-  /* --- Entró y salió --- */
-  if(r.totalIngresos > 0){
-    $('dineroRotulo').textContent = 'Entró este mes';
-    $('dineroTotal').textContent = P.fmt(r.totalIngresos);
-    $('dineroPie').innerHTML =
-      `<span>${r.cuantosIngresos} ${r.cuantosIngresos === 1 ? 'entrada' : 'entradas'}</span>` +
-      `<span class="delta ${r.queda >= 0 ? 'baja' : 'sube'}">${r.queda >= 0 ? 'te sobró' : 'te faltó'} ${P.fmt(Math.abs(r.queda))}</span>`;
-  }else{
-    $('dineroRotulo').textContent = 'Salió este mes';
-    $('dineroTotal').textContent = P.fmt(r.total + r.totalEnvios + r.totalPagos);
-    $('dineroPie').innerHTML = '<span>no hay entradas registradas en el mes</span>';
-  }
-  const CG = 'var(--senal)';
-  const CE = 'color-mix(in srgb, var(--senal) 52%, var(--sup-2))';
-  const CP = 'color-mix(in srgb, var(--senal) 26%, var(--sup-2))';
-  const CS = 'var(--pago)';
-  const tramos = [[r.total, CG], [r.totalEnvios, CE], [r.totalPagos, CP],
-                  [Math.max(0, r.queda), CS]];
-  const base = tramos.reduce((a, t) => a + t[0], 0);
-  $('flujoBar').innerHTML = base > 0
-    ? tramos.map(([v, c]) => `<i style="width:${(v / base * 100).toFixed(2)}%;background:${c}"></i>`).join('')
-    : '';
-  $('apDinero').innerHTML =
-    apoyo('Gastado', P.fmt(r.total), 'compras y retiros', CG) +
-    apoyo('Enviado', P.fmt(r.totalEnvios), 'transferencias a otros', CE) +
-    apoyo('Pagos a la tarjeta', P.fmt(r.totalPagos), 'no cuentan como gasto', CP) +
-    apoyo(r.queda >= 0 ? 'Te sobró' : 'Te faltó', P.fmt(Math.abs(r.queda)),
-          'entró menos lo que salió', r.queda >= 0 ? CS : 'var(--caro)');
+          r.picoDia ? P.fmt(r.picoMonto) : 'sin gastos']);
+  d.push(['De oficina', P.fmt(r.trabajo),
+          r.total > 0 ? `${(r.trabajo / r.total * 100).toFixed(0)}% del mes` : '']);
+  d.push(['De descanso', P.fmt(r.personal),
+          r.total > 0 ? `${(r.personal / r.total * 100).toFixed(0)}% del mes` : '']);
+  if(r.totalIngresos > 0)
+    d.push(['Entró', P.fmt(r.totalIngresos), `${r.cuantosIngresos} ${r.cuantosIngresos === 1 ? 'entrada' : 'entradas'}`]);
+  if(r.totalIngresos > 0)
+    d.push([r.queda >= 0 ? 'Te sobró' : 'Te faltó', P.fmt(Math.abs(r.queda)),
+            'entró menos lo que salió']);
+  if(r.totalEnvios > 0) d.push(['Enviado', P.fmt(r.totalEnvios), 'transferencias a otros']);
+  if(r.totalPagos > 0) d.push(['Pagos a la tarjeta', P.fmt(r.totalPagos), 'no cuentan como gasto']);
+  $('mesDatos').innerHTML = d.map(([k, v, s]) =>
+    `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${s || ''}</div></div>`
+  ).join('');
 }
-
-
-
-
 
 /* ---------- Comercios ---------- */
 function pintarComercios(r){
@@ -690,7 +390,6 @@ function movsFiltrados(){
 }
 
 function pintarMovs(){
-  pintarPulso(P.resumenMes(mesSel));
   const arr = movsFiltrados();
   const total = arr.filter(m => P.GASTADO.indexOf(m.tipo) >= 0).reduce((a, m) => a + m.monto, 0);
   $('movsTitulo').textContent = `${arr.length} ${arr.length === 1 ? 'movimiento' : 'movimientos'}`;
@@ -720,16 +419,12 @@ function pintarMovs(){
   }).join('');
 }
 
-function fila(m, conFecha){
+function fila(m){
   const c = P.CATS[m.cat] || P.CATS.otros;
   const entra = m.tipo === 'ingreso';
   const col = entra ? 'var(--pago)' : c.c;
   const cuenta = P.D.cuentas.find(x => x.id === m.cuentaId);
-  /* Con fecha cuando la fila va suelta, fuera de la lista agrupada
-     por días: era lo que faltaba al abrir "Entró" —veía el total y
-     no de dónde salía ni cuándo. */
-  const sub = [conFecha ? P.fechaLarga(m.fecha) : null, c.n,
-               cuenta ? cuenta.nombre : null, m.ctx === 'trabajo' ? 'oficina' : null]
+  const sub = [c.n, cuenta ? cuenta.nombre : null, m.ctx === 'trabajo' ? 'oficina' : null]
     .filter(Boolean).join(' · ');
   return `<button class="mov" data-mov="${m.id}">
     <span class="cara" style="background:${tenue(col)};color:${col}">${c.g}</span>
@@ -741,19 +436,22 @@ $('movsLista').onclick = e => {
   const b = e.target.closest('[data-mov]');
   if(b) abrirMov(b.dataset.mov);
 };
-$('detLista').onclick = e => {
-  const b = e.target.closest('[data-mov]');
-  if(b) abrirMov(b.dataset.mov);
-};
 
 /* ==========================================================
    VISTA: TARJETA
    ========================================================== */
 function pintarTarjeta(){
   const t = P.estadoTarjeta();
-  $('tcDeuda').textContent = P.fmt(t.estimado);
+  /* Sin punto de partida, el saldo no se puede saber. Q0.00 ahí
+     arriba es una afirmación falsa con cara de dato: mejor un
+     guion y decir qué falta. */
+  $('tcDeuda').textContent = t.anclada ? P.fmt(t.estimado) : '—';
 
   const pie = [];
+  if(!t.anclada){
+    $('tcPie').innerHTML = '<span class="delta sube">falta un dato</span>' +
+      '<span>dile cuánto debes hoy y desde ahí lo calcula solo</span>';
+  }else{
   if(t.alCorriente){
     pie.push(`<span class="delta baja">al día</span>`);
     pie.push(`<span>nada que pagar${t.proxCorte ? ' · corta el ' + P.fechaLarga(t.proxCorte) : ''}</span>`);
@@ -764,36 +462,34 @@ function pintarTarjeta(){
       d < 0 ? 'se pasó por ' + (-d) + ' días' :
       d === 0 ? 'se paga hoy' :
       d === 1 ? 'se paga mañana' : 'faltan ' + d + ' días'}</span>`);
-    pie.push(`<span>paga ${P.fmt(t.aPagar)}${t.minimo > 0 ? ' · mínimo ' + P.fmt(t.minimo) : ''}</span>`);
+    pie.push(`<span>paga ${P.fmt(t.aPagar)}</span>`);
   }
-  $('tcPie').innerHTML = pie.join('');
-
-  /* Cuánto del límite llevas usado, antes de la tabla de cifras:
-     es la pregunta que se hace al abrir esta pestaña. */
-  const pctUso = t.limite > 0 ? Math.min(100, (t.usado || 0) * 100) : 0;
-  $('tcUso').firstElementChild.style.cssText =
-    `width:${pctUso.toFixed(1)}%;background:${pctUso >= 80 ? 'var(--gasto)' : 'var(--senal)'}`;
-  $('tcUsoPie').innerHTML = t.limite > 0
-    ? `<span>usado <b>${P.fmt(t.estimado)}</b> de ${P.fmt0(t.limite)}</span>` +
-      `<span style="color:var(--texto-3)">${pctUso.toFixed(0)}% del límite</span>`
-    : '<span>sin límite registrado</span>';
+  }
+  if(t.anclada) $('tcPie').innerHTML = pie.join('');
 
   const d = [];
   if(t.limite > 0)
     d.push(['Disponible', P.fmt(t.disponible), `${((1 - t.usado) * 100).toFixed(0)}% de ${P.fmt0(t.limite)}`]);
   d.push(['Debes hoy', P.fmt(t.estimado),
-          t.anclada ? 'desde lo que debías el ' + P.fechaLarga(t.ancla.fecha) : 'solo lo que has cargado']);
+          t.anclada ? 'desde lo que debías el ' + P.fechaLarga(t.ancla.fecha)
+                    : 'solo con lo que has cargado']);
   d.push(['Saldo al corte', P.fmt(t.saldoCorte), t.fechaCorte ? P.fechaLarga(t.fechaCorte) : 'sin corte']);
   d.push(...[
     ['A pagar', P.fmt(t.aPagar), t.alCorriente ? 'estás al día'
       : (t.fechaPago ? (t.pagoEstimado ? 'hacia el ' + P.fechaLarga(t.fechaPago) + ' (estimado)'
                                        : 'antes del ' + P.fechaLarga(t.fechaPago)) : '')],
   ]);
+  /* Lo comprado después del corte todavía no se le cobra: es la
+     diferencia que más confunde entre la tarjeta y el débito. */
   if(t.flotante > 0.004)
     d.push(['Aún sin cobrar', P.fmt(t.flotante), 'comprado tras el corte: va en la factura siguiente']);
+  /* Cero no es lo mismo que "no sé": si no hay estado cargado de
+     este mes, decirlo en vez de pintar Q0.00 como si fuera un hecho. */
   const mes = P.movsDe(mesSel).filter(m => m.cuentaId === P.D.tarjeta.cuentaId && m.tipo === 'gasto');
-  const gastoMes = mes.reduce((a, m) => a + m.monto, 0);
-  d.push(['Gastado este mes', P.fmt(gastoMes), `${mes.length} ${mes.length === 1 ? 'compra' : 'compras'} con la tarjeta`]);
+  const hayDelMes = P.movsTarjeta().some(m => m.fecha.slice(0,7) === mesSel);
+  d.push(['Gastado este mes', hayDelMes ? P.fmt(mes.reduce((a, m) => a + m.monto, 0)) : '—',
+          hayDelMes ? `${mes.length} ${mes.length === 1 ? 'compra' : 'compras'} con la tarjeta`
+                    : `no has cargado el estado de ${P.nombreMesCorto(mesSel)}`]);
   if(t.comprometido > 0)
     d.push(['Falta en cuotas', P.fmt(t.comprometido), 'se irá cobrando mes a mes']);
   if(t.puntos > 0) d.push(['Puntos Promerica', t.puntos.toLocaleString('es-GT'), 'acumulados']);
@@ -801,24 +497,24 @@ function pintarTarjeta(){
   $('tcDatos').innerHTML = d.map(([k, v, s]) =>
     `<div class="dato"><div class="k">${k}</div><div class="v cif">${v}</div><div class="s">${s}</div></div>`).join('');
 
-  $('tcSello').textContent = t.actualizado
-    ? 'Según tu banco el ' + P.fechaLarga(t.actualizado) : 'sin datos del banco';
+  /* El saldo se calcula de los renglones del estado; el ancla solo
+     dice desde qué número empezar a contar. */
+  $('tcSello').textContent = t.anclada
+    ? 'Calculado desde lo que debías el ' + P.fechaLarga(t.ancla.fecha)
+    : 'Falta decirle cuánto debes: toca "del banco"';
 
   if(!t.cuotas.length){
     $('tcCuotas').innerHTML = `<div class="vacio">Sin cuotas activas.</div>`;
   }else{
-    /* Puntitos en vez de una barra continua: las cuotas se cuentan,
-       no se miden, y así se ve de un vistazo cuántas faltan. */
     $('tcCuotas').innerHTML = t.cuotas.map(q => {
-      const pips = Array.from({length: Math.min(q.total, 18)},
-        (_, i) => `<i class="${i < q.pagadas ? 'lleno' : ''}"></i>`).join('');
-      return `<div class="cat-fila sinico">
+      const pct = q.total > 0 ? (q.pagadas / q.total) * 100 : 0;
+      return `<div class="cat-fila">
+        <span class="cat-ico" style="background:${tenue('var(--senal)')};color:var(--senal)">📆</span>
         <span class="cat-cuerpo">
-          <span class="n"><b>${esc(q.nombre)}</b><em>${P.fmt(q.monto)} al mes</em></span>
-          <span class="pips">${pips}</span>
+          <span class="n"><b>${esc(q.nombre)}</b><em>${q.pagadas} de ${q.total} · ${P.fmt(q.monto)} al mes</em></span>
+          <span class="cat-barra"><i style="width:${pct.toFixed(1)}%;background:var(--senal)"></i></span>
         </span>
-        <span class="cat-monto cif">${P.fmt(q.restante)}<em>${
-          q.listo ? 'pagada' : q.pagadas + ' de ' + q.total}</em></span>
+        <span class="cat-monto cif">${P.fmt(q.restante)}<em>${q.listo ? 'pagada' : 'faltan ' + q.faltan}</em></span>
       </div>`;
     }).join('');
   }
@@ -1111,9 +807,9 @@ $('cGuardar').onclick = () => {
   const v = id => { const e = $(id); return e ? e.value : ''; };
   const t = P.D.tarjeta;
   /* El ancla: cuánto debía y cuándo. A partir de ahí el saldo de
-     cualquier día sale de los movimientos, así que al volver a
-     copiar el número todo se reajusta solo y un cobro que no se
-     capturó deja de arrastrarse. */
+     cualquier día sale de los movimientos del estado, así que al
+     volver a copiar el número todo se reajusta y un cobro que no se
+     capturó deja de arrastrarse para siempre. */
   t.ancla = {fecha: v('cFecha') || P.hoy(), saldo: n('cSaldo')};
   t.limite = n('cLimite');
   const dc = Math.round(n('cDiaCorte'));
@@ -1355,6 +1051,10 @@ $('btnAjustes').onclick = () => {
                style="width:104px;text-align:center;letter-spacing:.06em;font-size:18px">
       </div>`).join('')}</div>
 
+    <div class="titulo"><h2>Lectura de avisos</h2></div>
+    <div class="sub" id="ajLector">Consultando…</div>
+    <div id="ajDiag"></div>
+
     <div class="titulo"><h2>Recordatorios de pago</h2></div>
     <button class="boton fantasma" id="ajFijos">Gestionar recordatorios (${(P.D.fijos || []).length})</button>
 
@@ -1362,10 +1062,6 @@ $('btnAjustes').onclick = () => {
     <button class="boton fantasma" id="ajImportarEdc" style="margin-bottom:9px">Cargar un estado de cuenta</button>
     ${hayCaudal ? `<button class="boton fantasma" id="ajImportar">Importar de Caudal otra vez</button>` : ''}
     <button class="boton fantasma" id="ajExportar" style="margin-top:9px">Guardar una copia</button>
-
-    <div class="titulo"><h2>Lectura de avisos</h2></div>
-    <div class="sub" id="ajLector">Consultando…</div>
-    <div id="ajDiag"></div>
 
     <div class="titulo"><h2>Revisión</h2></div>
     <div class="sub">${fallos.length
@@ -1392,8 +1088,7 @@ $('btnAjustes').onclick = () => {
     cerrar(); pintarTodo();
   };
   $('ajExportar').onclick = exportar;
-
-  /* Los últimos cuatro dígitos. Se guardan al salir del campo. */
+  /* Los últimos cuatro dígitos se guardan al salir del campo. */
   $('ajDigitos').addEventListener('change', e => {
     const i = e.target.closest('[data-c]'); if(!i) return;
     const c = P.D.cuentas.find(x => x.id === i.dataset.c); if(!c) return;
@@ -1406,78 +1101,6 @@ $('btnAjustes').onclick = () => {
   pintarDiagnostico();
   abrir('hAjustes');
 };
-
-/* ---------- Por qué un aviso no se registró ----------
-   El teléfono ya anota qué leyó de cada notificación y qué hizo con
-   ella, pero eso vivía solo en el almacén del plugin y no se veía en
-   ninguna parte. Cuando un cobro no entra, sin esto no hay forma de
-   saber si fue el permiso, el texto o la cuenta: solo queda probar a
-   ciegas. */
-async function pintarDiagnostico(){
-  const el = $('ajLector'), caja = $('ajDiag');
-  if(!el) return;
-  const N = nativo();
-  if(!N || !N.diagnostico){
-    el.textContent = 'La lectura de avisos solo funciona en el teléfono.';
-    return;
-  }
-  let r = null;
-  try{ r = await N.diagnostico(); }catch(e){ r = null; }
-  const acceso = !!(r && r.acceso);
-  el.innerHTML = acceso
-    ? 'Permiso concedido. Esto es lo último que leyó el teléfono:'
-    : '<span style="color:var(--gasto)">Sin permiso para leer notificaciones.</span> '
-      + 'Nada se va a capturar hasta que lo concedas.';
-
-  const filas = (r && r.registro) || [];
-  const apps  = (r && r.apps) || [];
-  const enCola = ((r && r.cola) || []).length;
-
-  /* Las apps que el teléfono ha visto. Si la billetera aparece como
-     "no vigilada", ese es el problema entero y se arregla con un
-     toque: los nombres de paquete de las billeteras cambian, y en un
-     Samsung el pago puede salir por Samsung Wallet y no por Google. */
-  const listaApps = !apps.length ? '' :
-    `<div class="titulo" style="margin-top:16px"><h2 style="font-size:12.5px">Apps que han avisado</h2></div>
-     <div class="opciones" id="ajApps">${apps.map(a =>
-       `<button class="opcion${a.permitida ? ' on' : ''}" data-p="${esc(a.paquete)}"
-         >${esc(a.etiqueta || a.paquete)}${a.capturados ? ' ·' + a.capturados : ''}</button>`).join('')}</div>
-     <div class="sub" style="margin-top:7px">Encendida = se le leen los cobros. Toca para cambiar.</div>`;
-
-  caja.innerHTML =
-    (acceso ? '' : `<button class="boton" id="ajPermiso" style="margin-top:10px">Dar el permiso</button>`) +
-    (enCola ? `<div class="sub" style="margin-top:8px;color:var(--senal)">${enCola} aviso(s) esperando en la cola del teléfono.</div>` : '') +
-    (!filas.length
-      ? `<div class="sub" style="margin-top:10px">No ha llegado ningún aviso todavía. Haz una compra con la billetera y vuelve aquí.</div>`
-      : `<div class="cats" style="margin-top:8px">${filas.slice().reverse().map(f => {
-          const ok = /^capturado/.test(f.resultado || '');
-          return `<div class="cat-fila sinico">
-            <span class="cat-cuerpo">
-              <span class="n"><b>${esc((f.texto || '').slice(0, 90))}</b></span>
-              <span class="n" style="margin-top:3px"><em style="color:${ok ? 'var(--pago)' : 'var(--gasto)'}">${esc(f.resultado || '')}</em></span>
-            </span>
-            <span class="cat-monto"><em>${f.cuando ? P.fechaLarga(new Date(f.cuando).toISOString().slice(0,10)).split(' ').slice(0,2).join(' ') : ''}</em></span>
-          </div>`;
-        }).join('')}</div>
-        <button class="boton fantasma" id="ajLimpiarDiag" style="margin-top:10px">Borrar este rastro</button>`)
-    + listaApps;
-
-  const ap = $('ajApps');
-  if(ap) ap.onclick = async e => {
-    const b = e.target.closest('[data-p]'); if(!b) return;
-    const permitir = !b.classList.contains('on');
-    try{ await N.permitirApp({paquete: b.dataset.p, permitir}); }catch(err){}
-    b.classList.toggle('on', permitir); vibrar(8);
-    decir(permitir ? 'Se le van a leer los cobros' : 'Ya no se le leen los cobros', 2200);
-  };
-  const bp = $('ajPermiso');
-  if(bp) bp.onclick = () => { try{ N.abrirAjustesAcceso(); }catch(e){} };
-  const bl = $('ajLimpiarDiag');
-  if(bl) bl.onclick = async () => {
-    try{ await N.limpiarDiagnostico(); }catch(e){}
-    pintarDiagnostico();
-  };
-}
 
 async function exportar(){
   const txt = JSON.stringify(P.D, null, 1);
@@ -1584,21 +1207,21 @@ function cuentaDeAviso(x){
     if(porDigitos) return porDigitos.id;
   }
 
-  /* 2. Si el aviso dice de qué tarjeta salió, se respeta. Google Wallet
-     lo dice: "GTQ10.00 con DEBITO ••3377". Un pago con débito sale de
-     la cuenta del banco, nunca de la tarjeta de crédito. Antes, como
-     solo hay una tarjeta registrada, TODO lo pagado con la billetera
-     caía en la Visa: el mes salía bien pero la tarjeta mentía. */
+  /* 2. Si el aviso dice de qué tarjeta salió, se respeta. Google
+     Wallet lo dice: "GTQ10.00 con DEBITO ••3377". Un pago con
+     débito sale de la cuenta del banco, nunca de la tarjeta de
+     crédito. Antes, como solo hay una tarjeta registrada, TODO lo
+     pagado con la billetera caía en la Visa: el mes salía bien pero
+     la deuda, el disponible y las cuotas mentían. */
   if(x.clase === 'debito' && bancos.length) return bancos[0].id;
   if(x.clase === 'credito' && tarjetas.length === 1) return tarjetas[0].id;
 
   /* 3. "Pago recibido" solo lo manda la tarjeta. */
   if(x.tipo === 'pago' && tarjetas.length === 1) return tarjetas[0].id;
 
-  /* 4. Sin pistas: a la cuenta del banco, que es de donde sale la
-     mayoría del gasto diario. Equivocarse hacia el banco solo
-     desordena una fila; hacia la tarjeta ensucia además la deuda,
-     el disponible y las cuotas. */
+  /* 4. Sin pistas: a la cuenta del banco, de donde sale la mayoría
+     del gasto diario. Equivocarse hacia el banco desordena una
+     fila; hacia la tarjeta ensucia la deuda y las cuotas. */
   if(x.cuentaId && P.D.cuentas.some(c => c.id === x.cuentaId)) return x.cuentaId;
   return (bancos[0] || P.D.cuentas[0]).id;
 }
@@ -1621,30 +1244,25 @@ function irA(v){
 }
 function mostrarVista(v){
   vistaSel = v;
-  ['hoy','movs','tarjeta','stats'].forEach(x => $('v-' + x).classList.toggle('on', x === v));
+  ['mes','movs','tarjeta','stats'].forEach(x => $('v-' + x).classList.toggle('on', x === v));
+  /* La tarjeta no se mira por meses: lleva su propio corte. Dejar
+     ahí la tira de meses invita a tocarla esperando que cambie
+     algo que no cambia. */
+  $('meses').classList.toggle('oculto', v === 'tarjeta');
+  [...document.querySelectorAll('.barra button')].forEach(b => b.classList.toggle('on', b.dataset.v === v));
   window.scrollTo({top:0, behavior:'instant'});
   pintarVista();
 }
-/* Las salidas de la pantalla principal y el "volver" de cada
-   detalle. No hay barra de pestañas: se entra y se sale. */
-document.querySelector('.salidas').onclick = e => {
+document.querySelector('.barra').onclick = e => {
   const b = e.target.closest('[data-v]'); if(!b) return;
   irA(b.dataset.v); vibrar(8);
 };
-document.addEventListener('click', e => {
-  if(e.target.closest('[data-volver]')){ deshacer() || mostrarVista('hoy'); vibrar(8); }
-});
-
-
 
 function pintarVista(){
-  /* pintarMes() llena la pantalla principal y, de paso, las listas
-     de categorías y comercios que viven en "mes contra mes": es el
-     mismo cálculo del mes y es barato, así que se repinta entero. */
-  if(vistaSel === 'hoy') pintarMes();
+  if(vistaSel === 'mes') pintarMes();
   else if(vistaSel === 'movs'){ pintarFiltroCuenta(); pintarMovs(); }
   else if(vistaSel === 'tarjeta') pintarTarjeta();
-  else if(vistaSel === 'stats'){ pintarMes(); pintarStats(); }
+  else if(vistaSel === 'stats') pintarStats();
 }
 function pintarTodo(){
   pintarCabecera(); pintarMeses(); pintarVista();
@@ -1698,3 +1316,77 @@ if(document.readyState === 'loading') document.addEventListener('DOMContentLoade
 else arrancar();
 
 $('btnMas').onclick = () => abrirMov(null);
+
+
+/* ---------- Por qué un aviso no se registró ----------
+   El teléfono ya anotaba qué leyó de cada notificación y qué hizo
+   con ella, pero eso vivía solo en el almacén del plugin y no se
+   veía en ninguna parte. Cuando un cobro no entra, sin esto no hay
+   forma de saber si fue el permiso, el texto o la cuenta: solo
+   queda probar a ciegas, que es lo que llevamos haciendo. */
+async function pintarDiagnostico(){
+  const el = $('ajLector'), caja = $('ajDiag');
+  if(!el) return;
+  const N = nativo();
+  if(!N || !N.diagnostico){
+    el.textContent = 'La lectura de avisos solo funciona en el teléfono.';
+    if(caja) caja.innerHTML = '';
+    return;
+  }
+  let r = null;
+  try{ r = await N.diagnostico(); }catch(e){ r = null; }
+  const acceso = !!(r && r.acceso);
+  el.innerHTML = acceso
+    ? 'Permiso concedido. Esto es lo último que leyó el teléfono:'
+    : '<span style="color:var(--gasto)">Sin permiso para leer notificaciones.</span> '
+      + 'Nada se va a capturar hasta que lo concedas.';
+
+  const filas = (r && r.registro) || [];
+  const apps  = (r && r.apps) || [];
+  const enCola = ((r && r.cola) || []).length;
+
+  /* Las apps que el teléfono ha visto. Si la billetera aparece
+     apagada, ese es el problema entero y se arregla con un toque:
+     los nombres de paquete cambian, y en un Samsung el pago puede
+     salir por Samsung Wallet y no por Google. */
+  const listaApps = !apps.length ? '' :
+    `<div class="titulo" style="margin-top:16px"><h2 style="font-size:12.5px">Apps que han avisado</h2></div>
+     <div class="opciones" id="ajApps">${apps.map(a =>
+       `<button class="opcion${a.permitida ? ' on' : ''}" data-p="${esc(a.paquete)}"
+         >${esc(a.etiqueta || a.paquete)}${a.capturados ? ' ·' + a.capturados : ''}</button>`).join('')}</div>
+     <div class="sub" style="margin-top:7px">Encendida = se le leen los cobros. Toca para cambiar.</div>`;
+
+  caja.innerHTML =
+    (acceso ? '' : `<button class="boton" id="ajPermiso" style="margin-top:10px">Dar el permiso</button>`) +
+    (enCola ? `<div class="sub" style="margin-top:8px;color:var(--senal)">${enCola} aviso(s) esperando en la cola del teléfono.</div>` : '') +
+    (!filas.length
+      ? `<div class="sub" style="margin-top:10px">No ha llegado ningún aviso todavía. Paga algo con la billetera y vuelve aquí.</div>`
+      : `<div class="cats" style="margin-top:8px">${filas.slice().reverse().map(f => {
+          const ok = /^capturado/.test(f.resultado || '');
+          return `<div class="cat-fila sinico">
+            <span class="cat-cuerpo">
+              <span class="n"><b>${esc((f.texto || '').slice(0, 90))}</b></span>
+              <span class="n" style="margin-top:3px"><em style="color:${ok ? 'var(--pago)' : 'var(--gasto)'}">${esc(f.resultado || '')}</em></span>
+            </span>
+            <span class="cat-monto"><em>${f.cuando ? P.fechaLarga(new Date(f.cuando).toISOString().slice(0,10)).split(' ').slice(0,2).join(' ') : ''}</em></span>
+          </div>`;
+        }).join('')}</div>
+        <button class="boton fantasma" id="ajLimpiarDiag" style="margin-top:10px">Borrar este rastro</button>`)
+    + listaApps;
+
+  const ap = $('ajApps');
+  if(ap) ap.onclick = async e => {
+    const b = e.target.closest('[data-p]'); if(!b) return;
+    const permitir = !b.classList.contains('on');
+    try{ await N.permitirApp({paquete: b.dataset.p, permitir}); }catch(err){}
+    b.classList.toggle('on', permitir); vibrar(8);
+    decir(permitir ? 'Se le van a leer los cobros' : 'Ya no se le leen los cobros', 2200);
+  };
+  const bp = $('ajPermiso');
+  if(bp) bp.onclick = () => { try{ N.abrirAjustesAcceso(); }catch(e){} };
+  const bl = $('ajLimpiarDiag');
+  if(bl) bl.onclick = async () => {
+    try{ await N.limpiarDiagnostico(); }catch(e){}
+    pintarDiagnostico();
+  };
+}
