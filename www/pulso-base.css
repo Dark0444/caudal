@@ -91,7 +91,10 @@ a{color:var(--senal)}
 .redondo:active{background:var(--sup-2)}
 .redondo .punto{
   position:absolute;top:-2px;right:-2px;min-width:17px;height:17px;padding:0 4px;
-  border-radius:var(--r-pill);background:var(--gasto);color:#1A0B0A;
+  /* Ámbar, no rojo: avisa de que entró algo, no de que haya un
+     problema que resolver. En rojo parecía "te falta confirmar",
+     que es justo lo que él pidió que desapareciera. */
+  border-radius:var(--r-pill);background:var(--senal);color:#140F02;
   font-size:10px;font-weight:700;display:grid;place-items:center;
   border:2px solid var(--fondo);
 }

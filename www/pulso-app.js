@@ -358,8 +358,18 @@ function pintarFijos(){
    VISTA: MOVIMIENTOS
    ========================================================== */
 function pintarFiltroCuenta(){
+  /* Solo las cuentas que de verdad tienen movimientos. G&T y
+     HINDUSTRIAL venían de fábrica y nunca han tenido ninguno:
+     ocupaban media pantalla de filtros y hacían parecer que la app
+     lleva cuatro tarjetas cuando lo que lleva es una cuenta y una
+     tarjeta de crédito. Si algún día entra un cobro de ellas,
+     aparecen solas. */
+  const usadas = P.D.cuentas.filter(c =>
+    c.id === filtroCuenta || P.D.movs.some(m => m.cuentaId === c.id));
+  const lista = usadas.length ? usadas : P.D.cuentas.slice(0, 1);
+  $('filtroCuenta').classList.toggle('oculto', lista.length < 2);
   $('filtroCuenta').innerHTML = `<button class="opcion${filtroCuenta === '' ? ' on' : ''}" data-c="">Todas</button>` +
-    P.D.cuentas.map(c => `<button class="opcion${filtroCuenta === c.id ? ' on' : ''}" data-c="${c.id}">${esc(c.nombre)}</button>`).join('');
+    lista.map(c => `<button class="opcion${filtroCuenta === c.id ? ' on' : ''}" data-c="${c.id}">${esc(c.nombre)}</button>`).join('');
 }
 $('filtroCuenta').onclick = e => {
   const b = e.target.closest('[data-c]'); if(!b) return;
@@ -1041,16 +1051,6 @@ $('btnAjustes').onclick = () => {
       ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'].map((d, i) =>
         `<button class="opcion${P.D.cfg.diasOficina.indexOf(i) >= 0 ? ' on' : ''}" data-d="${i}">${d}</button>`).join('')}</div>
 
-    <div class="titulo"><h2>Últimos 4 dígitos de cada cuenta</h2></div>
-    <div class="sub" style="margin-bottom:10px">Los avisos del banco y de Google Wallet traen los últimos cuatro dígitos. Con esto cada cobro cae en la cuenta correcta sin adivinar.</div>
-    <div id="ajDigitos">${P.D.cuentas.map(c => `
-      <div class="campo" style="display:flex;align-items:center;gap:12px;margin-bottom:9px">
-        <label style="flex:1;margin:0">${esc(c.nombre)}<em style="display:block;font-style:normal;font-size:10.5px;color:var(--texto-3)">${c.tipo === 'tarjeta' ? 'tarjeta de crédito' : 'cuenta de banco'}</em></label>
-        <input inputmode="numeric" maxlength="4" placeholder="----" value="${esc(c.ult || '')}"
-               data-c="${c.id}" class="cif"
-               style="width:104px;text-align:center;letter-spacing:.06em;font-size:18px">
-      </div>`).join('')}</div>
-
     <div class="titulo"><h2>Lectura de avisos</h2></div>
     <div class="sub" id="ajLector">Consultando…</div>
     <div id="ajDiag"></div>
@@ -1088,16 +1088,6 @@ $('btnAjustes').onclick = () => {
     cerrar(); pintarTodo();
   };
   $('ajExportar').onclick = exportar;
-  /* Los últimos cuatro dígitos se guardan al salir del campo. */
-  $('ajDigitos').addEventListener('change', e => {
-    const i = e.target.closest('[data-c]'); if(!i) return;
-    const c = P.D.cuentas.find(x => x.id === i.dataset.c); if(!c) return;
-    const v = (i.value || '').replace(/\D/g, '').slice(-4);
-    i.value = v; c.ult = v;
-    P.guardarYa(); vibrar(8);
-    decir(v ? `${c.nombre} termina en ${v}` : `${c.nombre} ya no tiene dígitos`, 2200);
-  });
-
   pintarDiagnostico();
   abrir('hAjustes');
 };
@@ -1161,7 +1151,7 @@ async function recogerPendientes(silencioso){
      tiene saldos: un cobro mal leído es una fila que se edita o se
      borra, y nada más. El paso de confirmar solo era fricción, y
      la fricción es exactamente por lo que dejó de usar la otra. */
-  const resueltos = [];
+  const resueltos = [], metidos = [];
   let nuevos = 0;
   lista.forEach(x => {
     /* Si lo borró desde la notificación, no entra. El teléfono lo
@@ -1181,14 +1171,22 @@ async function recogerPendientes(silencioso){
       dudoso: x.confianza === 'revisar',
       nuevo: true,
     });
-    if(m) nuevos++;
+    if(m){ nuevos++; metidos.push(m); }
     if(x.id) resueltos.push(x.id);          // aunque fuera repetido: ya está resuelto
   });
 
   if(resueltos.length) soltarEnTelefono(resueltos);
   if(nuevos){
     P.guardarYa(); pintarTodo();
-    if(!silencioso) decir(`${nuevos} ${nuevos === 1 ? 'cobro nuevo' : 'cobros nuevos'} registrados`);
+    /* Siempre se anuncia, y con nombre y monto. Antes iba en
+       silencio al abrir la app: el cobro entraba bien pero lo único
+       que se veía era la campana en rojo, que parece "te falta
+       hacer algo". Sin esta frase no hay forma de saber que
+       funcionó salvo ir a buscarlo a la lista. */
+    const ult = metidos[metidos.length - 1];
+    decir(nuevos === 1 && ult
+      ? `Anotado: ${P.fmt(ult.monto)} en ${P.limpiarComercio(ult.comercio || 'un comercio')}`
+      : `${nuevos} cobros anotados`, 4200);
   }
 }
 
@@ -1201,28 +1199,22 @@ function cuentaDeAviso(x){
   const tarjetas = P.D.cuentas.filter(c => c.tipo === 'tarjeta');
   const bancos   = P.D.cuentas.filter(c => c.tipo === 'banco');
 
-  /* 1. Los últimos cuatro dígitos mandan sobre todo lo demás. */
-  if(x.tarjeta){
-    const porDigitos = P.D.cuentas.find(c => c.ult && c.ult === String(x.tarjeta));
-    if(porDigitos) return porDigitos.id;
-  }
+  /* Solo tiene una tarjeta de crédito: la Visa Promerica. Todo lo
+     demás que pague —con la débito que sea, por Wallet o por POS—
+     sale de su cuenta, y no hace falta registrar ninguna tarjeta
+     para saberlo. Pedirle los cuatro dígitos de cada una era
+     trabajo suyo para resolver un problema que no existe.
 
-  /* 2. Si el aviso dice de qué tarjeta salió, se respeta. Google
-     Wallet lo dice: "GTQ10.00 con DEBITO ••3377". Un pago con
-     débito sale de la cuenta del banco, nunca de la tarjeta de
-     crédito. Antes, como solo hay una tarjeta registrada, TODO lo
-     pagado con la billetera caía en la Visa: el mes salía bien pero
-     la deuda, el disponible y las cuotas mentían. */
-  if(x.clase === 'debito' && bancos.length) return bancos[0].id;
-  if(x.clase === 'credito' && tarjetas.length === 1) return tarjetas[0].id;
-
-  /* 3. "Pago recibido" solo lo manda la tarjeta. */
-  if(x.tipo === 'pago' && tarjetas.length === 1) return tarjetas[0].id;
-
-  /* 4. Sin pistas: a la cuenta del banco, de donde sale la mayoría
-     del gasto diario. Equivocarse hacia el banco desordena una
-     fila; hacia la tarjeta ensucia la deuda y las cuotas. */
-  if(x.cuentaId && P.D.cuentas.some(c => c.id === x.cuentaId)) return x.cuentaId;
+     Va a la tarjeta solo si el aviso dice "crédito", si los dígitos
+     son los de la Visa, o si es un "pago recibido", que únicamente
+     lo manda ella. */
+  const esDeLaTarjeta = tarjetas.length > 0 && (
+       x.clase === 'credito'
+    || x.tipo === 'pago'
+    || (x.tarjeta && tarjetas.some(c => c.ult && String(c.ult) === String(x.tarjeta)))
+  );
+  if(esDeLaTarjeta) return tarjetas[0].id;
+  if(x.cuentaId && bancos.some(c => c.id === x.cuentaId)) return x.cuentaId;
   return (bancos[0] || P.D.cuentas[0]).id;
 }
 

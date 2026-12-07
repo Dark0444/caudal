@@ -111,6 +111,8 @@ async function seccion(nombre, fn){
   }
 }
 
+const irAVistaMovs = async p => { await clic(p, '.barra [data-v="movs"]', 600); };
+
 async function pagina(opts){
   const ctx = await nav.newContext(Object.assign(
     {viewport:{width:412,height:915}, deviceScaleFactor:1, isMobile:true, hasTouch:true}, opts||{}));
@@ -533,11 +535,16 @@ await seccion('11. COMPROBACIÓN INTERNA', async () => {
 console.log('\n11. CADA COBRO A SU CUENTA\n');
 await seccion('11. CADA COBRO A SU CUENTA', async () => {
   const p = await pagina();
+  /* Solo tiene una tarjeta de crédito. Cualquier otra cosa que
+     pague sale de su cuenta, con la débito que sea, y sin que él
+     haya tenido que registrar ninguna tarjeta. */
   const CASOS = [
-    [{tarjeta:'3377', clase:'debito',  tipo:'gasto'}, 'banco',   'débito con dígitos que no conoce'],
+    [{tarjeta:'3377', clase:'debito',  tipo:'gasto'}, 'banco',   'su débito de siempre'],
+    [{tarjeta:'1111', clase:'debito',  tipo:'gasto'}, 'banco',   'otra débito cualquiera'],
+    [{tarjeta:'',     clase:'',        tipo:'gasto'}, 'banco',   'un aviso que no dice nada'],
+    [{tarjeta:'9999', clase:'',        tipo:'gasto'}, 'banco',   'dígitos desconocidos'],
     [{tarjeta:'8240', clase:'credito', tipo:'gasto'}, 'tarjeta', 'crédito con los dígitos de la Visa'],
-    [{tarjeta:'',     clase:'debito',  tipo:'gasto'}, 'banco',   'débito sin dígitos'],
-    [{tarjeta:'9999', clase:'',        tipo:'gasto'}, 'banco',   'sin saber de qué tarjeta salió'],
+    [{tarjeta:'',     clase:'credito', tipo:'gasto'}, 'tarjeta', 'crédito sin dígitos'],
     [{tarjeta:'8240', clase:'',        tipo:'pago'},  'tarjeta', 'un "pago recibido"'],
   ];
   const r = await mirar(p, casos => casos.map(([aviso, espera, nombre]) => {
@@ -550,29 +557,88 @@ await seccion('11. CADA COBRO A SU CUENTA', async () => {
      'cada cobro cae en la cuenta que le toca',
      malos.length ? malos.map(x => `${x.nombre} → ${x.cuenta}`).join(' · ') : `los ${CASOS.length}`);
 
-  const porDigitos = await mirar(p, () => {
-    const P = window.Pulso;
-    const banco = P.D.cuentas.find(c => c.tipo === 'banco');
-    banco.ult = '3377';
-    const r = window.cuentaDeAviso({tarjeta:'3377', clase:'', tipo:'gasto'}) === banco.id;
-    banco.ult = '';
-    return r;
-  });
-  ok(porDigitos === true, 'si le pone los 4 dígitos a una cuenta, esos mandan');
-
-  /* Y que el campo para ponerlos exista, uno por cuenta. */
+  /* No debe quedar nada que pedirle configurar sobre tarjetas. */
   await clic(p, '#btnAjustes', 700);
-  const dig = await mirar(p, () => {
-    const i = [...document.querySelectorAll('#ajDigitos input[data-c]')];
-    return {cuantos: i.length, cuentas: window.Pulso.D.cuentas.length,
-            cortados: i.filter(x => x.scrollWidth > x.clientWidth + 1).length,
-            lector: !!document.getElementById('ajLector')};
-  });
-  ok(dig.cuantos === dig.cuentas, 'hay un campo de dígitos por cuenta',
-     `${dig.cuantos} de ${dig.cuentas}`);
-  ok(dig.cortados === 0, 'y los cuatro dígitos caben en su caja');
-  ok(dig.lector, 'Ajustes tiene la sección que dice por qué no entró un aviso');
+  const aj = await mirar(p, () => ({
+    digitos: !!document.getElementById('ajDigitos'),
+    lector: !!document.getElementById('ajLector'),
+  }));
+  ok(!aj.digitos, 'Ajustes ya no pide los dígitos de ninguna tarjeta');
+  ok(aj.lector, 'y sí tiene la sección que dice por qué no entró un aviso');
   await atrasGesto(p);
+
+  /* Las cuentas que nunca han tenido un movimiento no se enseñan:
+     hacían parecer que lleva cuatro tarjetas. */
+  await clic(p, '.barra [data-v="movs"]', 600);   // los filtros se pintan ahí
+  const filtros = await mirar(p, () => {
+    const P = window.Pulso;
+    const conMovs = P.D.cuentas.filter(c => P.D.movs.some(m => m.cuentaId === c.id)).length;
+    const chips = [...document.querySelectorAll('#filtroCuenta .opcion')].length - 1;
+    return {conMovs, chips, vacias: P.D.cuentas.length - conMovs};
+  });
+  ok(filtros.chips === filtros.conMovs,
+     'solo se filtran las cuentas que tienen movimientos',
+     `${filtros.chips} de ${filtros.conMovs + filtros.vacias}`);
+
+  ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
+  await p.cerrarCtx();
+});
+
+/* ---------- 12. Un cobro de Google Wallet, de principio a fin ----------
+   Es la queja exacta: paga Q10 con la billetera y cree que no se
+   registró. Se registraba —en la cuenta correcta— pero la app no
+   decía nada: el mensaje de "anotado" estaba en modo silencioso al
+   abrir, así que lo único visible era la campana en rojo, que
+   parece "te falta confirmar algo". Esta prueba recorre el camino
+   entero: el aviso del teléfono, el movimiento guardado, la cuenta
+   en la que cae, y la frase que lo anuncia. */
+console.log('\n12. UN COBRO DE WALLET, DE PRINCIPIO A FIN\n');
+await seccion('12. UN COBRO DE WALLET DE PRINCIPIO A FIN', async () => {
+  const p = await pagina();
+
+  const r = await mirar(p, async () => {
+    const P = window.Pulso;
+    const antes = P.D.movs.length;
+    /* Lo que el teléfono entrega tras leer la notificación real:
+       "ASOCIACION SOLIDARISTA · GTQ 10.00 con DEBITO ••3377" */
+    const aviso = {
+      id: 'kw-prueba', monto: 10, comercio: 'ASOCIACION SOLIDARISTA',
+      fecha: P.hoy(), hora: '09:31', tipo: 'gasto', tarjeta: '3377',
+      clase: 'debito', confianza: 'alta', huella: 'prueba-wallet-1',
+      textoCrudo: 'ASOCIACION SOLIDARISTA GTQ10.00 con DEBITO ••3377',
+    };
+    window.Capacitor = {Plugins: {CaudalNativo: {
+      obtenerPendientes: async () => ({cola: [aviso], acceso: true}),
+      marcarProcesados: async () => ({}),
+    }}};
+    await window.recogerPendientes(true);
+    const nuevo = P.D.movs.find(m => m.huella === 'prueba-wallet-1');
+    const cuenta = nuevo ? (P.D.cuentas.find(c => c.id === nuevo.cuentaId) || {}) : {};
+    const av = document.getElementById('aviso');
+    return {
+      entro: P.D.movs.length === antes + 1,
+      monto: nuevo ? nuevo.monto : null,
+      tipoCuenta: cuenta.tipo, cuenta: cuenta.nombre,
+      pendiente: !!(nuevo && nuevo.pendiente),
+      anuncio: av && av.classList.contains('on') ? av.textContent.trim() : '',
+      enLista: false,
+    };
+  });
+
+  ok(r.entro, 'el cobro de la billetera entra solo', r.monto);
+  ok(Math.abs((r.monto || 0) - 10) < 0.01, 'con su monto', r.monto);
+  ok(r.tipoCuenta === 'banco', 'y cae en la cuenta, no en la tarjeta de crédito', r.cuenta);
+  ok(!r.pendiente, 'queda guardado, no esperando que lo confirme');
+  ok(/10/.test(r.anuncio) && /SOLIDARISTA/i.test(r.anuncio),
+     'y la app lo dice con nombre y monto, en vez de callárselo',
+     r.anuncio || '(no dijo nada)');
+
+  /* Y que de verdad se vea en la lista del mes. */
+  await irAVistaMovs(p);
+  const visible = await mirar(p, () =>
+    [...document.querySelectorAll('#movsLista .mov')]
+      .some(m => /SOLIDARISTA/i.test(m.textContent)));
+  ok(visible, 'y aparece en la lista de movimientos del día');
 
   ok(p.errores.length === 0, 'sin errores', p.errores.join(' | ') || 'ninguno');
   await p.cerrarCtx();
